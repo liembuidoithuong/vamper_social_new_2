@@ -1,5 +1,7 @@
- import 'package:dio/dio.dart';
+import 'package:dio/dio.dart';
+import 'package:get/get_instance/get_instance.dart' show GetInstance;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../controllers/server_availability_controller.dart';
 import '../core/constants/api_constants.dart';
 
 class ApiService {
@@ -31,6 +33,22 @@ class ApiService {
             options.headers['Authorization'] = ['Bearer', token].join(' ');
           }
           return handler.next(options);
+        },
+      ),
+    );
+
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onError: (error, handler) {
+          final responseData = error.response?.data;
+          if (responseData is Map &&
+              responseData['code']?.toString() == 'maintenance_mode' &&
+              GetInstance().isRegistered<ServerAvailabilityController>()) {
+            GetInstance().find<ServerAvailabilityController>().markMaintenance(
+              responseData['message']?.toString() ?? '',
+            );
+          }
+          handler.next(error);
         },
       ),
     );

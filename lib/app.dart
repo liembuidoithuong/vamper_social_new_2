@@ -5,6 +5,7 @@ import 'screens/splash/splash_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/admin/admin_dashboard_screen.dart';
+import 'widgets/server_availability_gate.dart';
 // Note: We will create admin_login_screen.dart shortly
 import 'screens/admin/admin_login_screen.dart';
 
@@ -95,6 +96,8 @@ class VamperApp extends StatelessWidget {
         ),
       ),
       themeMode: ThemeMode.system,
+      builder: (context, child) =>
+          ServerAvailabilityGate(child: child ?? const SizedBox.shrink()),
 
       // NAMED ROUTES
       initialRoute: '/',

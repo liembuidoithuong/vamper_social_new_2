@@ -48,7 +48,8 @@ function liveKitToken(
     bool $canShareScreen = false,
     bool $micLocked = false,
     bool $canPublishCamera = false,
-    bool $canPublishData = true
+    bool $canPublishData = true,
+    bool $canListRooms = false
 ): string
 {
     $now = time();
@@ -84,6 +85,10 @@ function liveKitToken(
             ],
     ];
 
+    if ($canListRooms) {
+        $payload['video']['roomList'] = true;
+    }
+
     $header = ['alg' => 'HS256', 'typ' => 'JWT'];
     $encodedHeader = liveKitBase64Url(json_encode($header, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     $encodedPayload = liveKitBase64Url(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
@@ -99,14 +104,20 @@ function liveKitAdminRequest(array $settings, string $method, array $payload): a
         throw new RuntimeException('PHP cURL is required for LiveKit room moderation.');
     }
 
+    $room = $payload['room'] ?? ($payload['names'][0] ?? null);
+    if (!is_string($room) || trim($room) === '') {
+        throw new InvalidArgumentException('A LiveKit room name is required for room moderation.');
+    }
+
     $token = liveKitToken(
         $settings,
         'vamper-party-server',
         'Vamper Party Server',
-        $payload['room'],
+        $room,
         true,
         true,
-        600
+        600,
+        canListRooms: $method === 'ListRooms'
     );
     $curl = curl_init($settings['http_url'] . '/twirp/livekit.RoomService/' . $method);
     curl_setopt_array($curl, [

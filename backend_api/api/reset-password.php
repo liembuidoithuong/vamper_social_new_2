@@ -2,9 +2,11 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/PasswordReset.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
+enforceAppAvailability($db);
 $data = json_decode(file_get_contents('php://input'));
 $email = is_object($data) ? strtolower(trim((string)($data->email ?? ''))) : '';
 $code = is_object($data) ? trim((string)($data->code ?? '')) : '';

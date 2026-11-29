@@ -2,6 +2,8 @@
 require_once __DIR__ . '/libs/AdminTools.php';
 require_once __DIR__ . '/api/libs/PolygonUsdcPayments.php';
 require_once __DIR__ . '/api/libs/SolanaPayments.php';
+require_once __DIR__ . '/api/libs/ConfiguredCryptoPayments.php';
+require_once __DIR__ . '/api/libs/DeviceSecurity.php';
 require_once __DIR__ . '/api/libs/LiveKit.php';
 
 function adminQueryString(string $key, string $default = ''): string
@@ -156,6 +158,9 @@ $txDateTo = adminQueryString('tx_to');
 $partySearch = trim(adminQueryString('party_search'));
 $partyPage = min(100000, max(1, intval(adminQueryString('party_page', '1'))));
 $partyLimit = 20;
+$deviceSearch = trim(adminQueryString('device_search'));
+$devicePage = min(100000, max(1, intval(adminQueryString('device_page', '1'))));
+$deviceLimit = 25;
 
 $error = '';
 $success = '';
@@ -227,6 +232,8 @@ if ($isAdminLoggedIn) {
 
 if ($isAdminLoggedIn) {
     ensurePartyManagementSchema($db);
+    ensureConfiguredCryptoSchema($db);
+    ensureDeviceSecuritySchema($db);
     $db->exec("CREATE TABLE IF NOT EXISTS settings (
         `key` VARCHAR(255) PRIMARY KEY,
         `value` TEXT NOT NULL
@@ -238,7 +245,11 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $postAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
     $requiredPermission = match ($postAction) {
         'set_user_status', 'create_user', 'edit_user', 'delete_user' => 'users',
-        'adjust_coins', 'save_polygon_payment_settings', 'save_solana_payment_settings' => 'finance',
+        'save_device_policy', 'set_device_status' => 'devices',
+        'adjust_coins', 'save_polygon_payment_settings', 'save_solana_payment_settings',
+        'save_configured_crypto_method' => 'finance',
+        'save_app_maintenance' => 'finance',
+        'save_admob_config' => 'settings',
         'create_party', 'save_party', 'set_party_status', 'delete_party' => 'parties',
         'set_post_status', 'delete_post', 'review_report', 'delete_report' => 'reports',
         'create_shop_item', 'save_shop_item', 'toggle_shop_item', 'delete_shop_item' => 'shop',
@@ -417,6 +428,93 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Không thể xóa phòng Party.';
             }
         }
+    } elseif ($postAction === 'save_device_policy') {
+        $enabled = filter_var($_POST['enforcement_enabled'] ?? null, FILTER_VALIDATE_INT);
+        $maxAccounts = filter_var($_POST['max_accounts'] ?? null, FILTER_VALIDATE_INT);
+        if (!in_array($enabled, [0, 1], true) || $maxAccounts === false || $maxAccounts < 1 || $maxAccounts > 20) {
+            $error = 'Chọn trạng thái và giới hạn từ 1 đến 20 tài khoản trên mỗi thiết bị.';
+        } else {
+            try {
+                $db->beginTransaction();
+                $db->prepare(
+                    'INSERT INTO device_security_config (id, enforcement_enabled, max_accounts)
+                     VALUES (1, :enabled, :max_accounts)
+                     ON DUPLICATE KEY UPDATE enforcement_enabled = VALUES(enforcement_enabled),
+                                             max_accounts = VALUES(max_accounts)'
+                )->execute([':enabled' => $enabled, ':max_accounts' => $maxAccounts]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'device_policy_updated',
+                    'device_policy',
+                    '1',
+                    ['enabled' => $enabled === 1, 'max_accounts' => $maxAccounts]
+                );
+                $db->commit();
+                $success = $enabled === 1
+                    ? "Đã bật giới hạn {$maxAccounts} tài khoản trên mỗi thiết bị."
+                    : 'Đã tắt giới hạn tạo tài khoản theo thiết bị.';
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('Admin device policy update failed: ' . $exception->getMessage());
+                $error = 'Không thể lưu chính sách thiết bị.';
+            }
+        }
+    } elseif ($postAction === 'set_device_status') {
+        $deviceId = normalizeDeviceId($_POST['device_id'] ?? null);
+        $isBlocked = filter_var($_POST['is_blocked'] ?? null, FILTER_VALIDATE_INT);
+        $reason = trim($_POST['reason'] ?? '');
+        if ($deviceId === null || !in_array($isBlocked, [0, 1], true)
+            || ($isBlocked === 1 && ($reason === '' || strlen($reason) > 500))) {
+            $error = 'Thiết bị, trạng thái hoặc lý do khóa không hợp lệ.';
+        } else {
+            try {
+                $db->beginTransaction();
+                $deviceQuery = $db->prepare(
+                    'SELECT device_id FROM device_installations WHERE device_id = :device_id FOR UPDATE'
+                );
+                $deviceQuery->execute([':device_id' => $deviceId]);
+                if (!$deviceQuery->fetchColumn()) {
+                    throw new DomainException('Không tìm thấy thiết bị.');
+                }
+                $db->prepare(
+                    'UPDATE device_installations
+                     SET is_blocked = :is_blocked,
+                         block_reason = :reason,
+                         blocked_by = :actor,
+                         blocked_at = ' . ($isBlocked === 1 ? 'UTC_TIMESTAMP()' : 'NULL') . '
+                     WHERE device_id = :device_id'
+                )->execute([
+                    ':is_blocked' => $isBlocked,
+                    ':reason' => $isBlocked === 1 ? $reason : null,
+                    ':actor' => $isBlocked === 1 ? (int)$_SESSION['admin_id'] : null,
+                    ':device_id' => $deviceId,
+                ]);
+                if ($isBlocked === 1) {
+                    $db->prepare('DELETE FROM api_tokens WHERE device_id = :device_id')
+                        ->execute([':device_id' => $deviceId]);
+                }
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    $isBlocked === 1 ? 'device_blocked' : 'device_unblocked',
+                    'device',
+                    $deviceId,
+                    ['reason' => $isBlocked === 1 ? $reason : null]
+                );
+                $db->commit();
+                $success = $isBlocked === 1
+                    ? 'Đã khóa thiết bị và thu hồi các phiên đăng nhập gắn với thiết bị.'
+                    : 'Đã mở khóa thiết bị.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('Admin device status update failed: ' . $exception->getMessage());
+                $error = 'Không thể cập nhật trạng thái thiết bị.';
+            }
+        }
     } elseif ($postAction === 'set_user_status') {
         $userId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
         $newStatus = filter_var($_POST['is_active'] ?? null, FILTER_VALIDATE_INT);
@@ -447,7 +545,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $uploadPaths = [];
             try {
                 $db->beginTransaction();
-                $targetQuery = $db->prepare('SELECT id, role, email, profile_photo FROM users WHERE id = :id FOR UPDATE');
+                $targetQuery = $db->prepare('SELECT id, full_name, role, email, profile_photo FROM users WHERE id = :id FOR UPDATE');
                 $targetQuery->execute([':id' => $userId]);
                 $targetUser = $targetQuery->fetch(PDO::FETCH_ASSOC);
                 if (!$targetUser || $targetUser['role'] === 'admin' || $userId === (int)$_SESSION['admin_id']) {
@@ -1006,6 +1104,319 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $success = 'Đã cập nhật quyền quản trị.';
             }
         }
+    } elseif ($postAction === 'save_admob_config') {
+        if (($_SESSION['admin_role'] ?? '') !== 'super_admin') {
+            http_response_code(403);
+            $error = 'Chỉ super admin mới có thể cấu hình AdMob.';
+        } else {
+            $admobEnabled = $_POST['admob_enabled'] ?? '';
+            $admobTestMode = $_POST['admob_test_mode'] ?? '';
+            $rewardedCoins = filter_var($_POST['admob_rewarded_coins'] ?? null, FILTER_VALIDATE_INT);
+            $admobFields = [
+                'android_app_id' => trim((string)($_POST['android_app_id'] ?? '')),
+                'android_banner_id' => trim((string)($_POST['android_banner_id'] ?? '')),
+                'android_native_id' => trim((string)($_POST['android_native_id'] ?? '')),
+                'android_interstitial_id' => trim((string)($_POST['android_interstitial_id'] ?? '')),
+                'android_rewarded_id' => trim((string)($_POST['android_rewarded_id'] ?? '')),
+                'ios_app_id' => trim((string)($_POST['ios_app_id'] ?? '')),
+                'ios_banner_id' => trim((string)($_POST['ios_banner_id'] ?? '')),
+                'ios_native_id' => trim((string)($_POST['ios_native_id'] ?? '')),
+                'ios_interstitial_id' => trim((string)($_POST['ios_interstitial_id'] ?? '')),
+                'ios_rewarded_id' => trim((string)($_POST['ios_rewarded_id'] ?? '')),
+            ];
+
+            $invalidAdmobValue = !in_array($admobEnabled, ['0', '1'], true)
+                || !in_array($admobTestMode, ['0', '1'], true)
+                || $rewardedCoins === false
+                || $rewardedCoins < 1
+                || $rewardedCoins > 100000;
+            foreach ($admobFields as $key => $value) {
+                $isAppId = str_ends_with($key, '_app_id');
+                $pattern = $isAppId
+                    ? '/^ca-app-pub-\\d{16}~\\d{10}$/D'
+                    : '/^ca-app-pub-\\d{16}\\/\\d{10}$/D';
+                if ($value !== '' && !preg_match($pattern, $value)) {
+                    $invalidAdmobValue = true;
+                }
+            }
+
+            foreach (['android', 'ios'] as $platform) {
+                $hasAdUnit = false;
+                foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+                    $hasAdUnit = $hasAdUnit || $admobFields[$platform . '_' . $format . '_id'] !== '';
+                }
+                if ($hasAdUnit && $admobFields[$platform . '_app_id'] === '') {
+                    $invalidAdmobValue = true;
+                }
+            }
+
+            $hasAnyAdUnit = false;
+            foreach ($admobFields as $key => $value) {
+                if (!str_ends_with($key, '_app_id') && $value !== '') {
+                    $hasAnyAdUnit = true;
+                    break;
+                }
+            }
+            if ($admobEnabled === '1' && !$hasAnyAdUnit) {
+                $invalidAdmobValue = true;
+            }
+
+            if ($invalidAdmobValue) {
+                $error = 'Cấu hình AdMob chưa hợp lệ. Hãy kiểm tra ID, chế độ và số coin thưởng.';
+            } else {
+                try {
+                    $db->beginTransaction();
+                    $saveAdmobSetting = $db->prepare(
+                        'INSERT INTO settings (`key`, `value`) VALUES (:key, :value)
+                         ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)'
+                    );
+                    $values = [
+                        'admob_enabled' => $admobEnabled,
+                        'admob_test_mode' => $admobTestMode,
+                        'admob_rewarded_coins' => (string)$rewardedCoins,
+                    ];
+                    foreach ($admobFields as $key => $value) {
+                        $values['admob_' . $key] = $value;
+                    }
+                    foreach (['android', 'ios'] as $platform) {
+                        foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+                            $unitValue = $admobFields[$platform . '_' . $format . '_id'];
+                            $unitIdKey = 'admob_' . $platform . '_' . $format . '_id';
+                            $enabledKey = 'admob_' . $platform . '_' . $format . '_enabled';
+                            $storedEnabled = adminSettingValue($db, $enabledKey);
+                            $storedUnitId = adminSettingValue($db, $unitIdKey, '') ?? '';
+                            if ($unitValue === '') {
+                                $values[$enabledKey] = '0';
+                            } elseif ($storedEnabled === null || $unitValue !== $storedUnitId) {
+                                $values[$enabledKey] = '1';
+                            }
+                        }
+                    }
+                    foreach ($values as $key => $value) {
+                        $saveAdmobSetting->execute([':key' => $key, ':value' => $value]);
+                    }
+                    writeAdminAudit(
+                        $db,
+                        (int)$_SESSION['admin_id'],
+                        'admob_config_updated',
+                        'settings',
+                        'admob',
+                        [
+                            'enabled' => $admobEnabled === '1',
+                            'test_mode' => $admobTestMode === '1',
+                            'rewarded_coins' => $rewardedCoins,
+                        ]
+                    );
+                    $db->commit();
+                    $success = 'Đã lưu cấu hình AdMob.';
+                } catch (Throwable $exception) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    error_log('Admin AdMob configuration update failed: ' . $exception->getMessage());
+                    $error = 'Không thể lưu cấu hình AdMob. Chưa có thay đổi nào được lưu.';
+                }
+            }
+        }
+    } elseif ($postAction === 'toggle_admob_unit') {
+        if (($_SESSION['admin_role'] ?? '') !== 'super_admin') {
+            http_response_code(403);
+            $error = 'Chỉ super admin mới có thể quản lý đơn vị quảng cáo.';
+        } else {
+            $platform = trim((string)($_POST['platform'] ?? ''));
+            $format = trim((string)($_POST['format'] ?? ''));
+            $enabled = (string)($_POST['enabled'] ?? '');
+            if (!in_array($platform, ['android', 'ios'], true)
+                || !in_array($format, ['banner', 'native', 'interstitial', 'rewarded'], true)
+                || !in_array($enabled, ['0', '1'], true)) {
+                $error = 'Thông tin đơn vị quảng cáo không hợp lệ.';
+            } else {
+                $unitId = adminSettingValue($db, 'admob_' . $platform . '_' . $format . '_id', '') ?? '';
+                if ($unitId === '') {
+                    $error = 'Hãy thêm Ad Unit ID trước khi bật đơn vị quảng cáo.';
+                } else {
+                    $key = 'admob_' . $platform . '_' . $format . '_enabled';
+                    $save = $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (:key, :value) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)');
+                    $save->execute([':key' => $key, ':value' => $enabled]);
+                    writeAdminAudit($db, (int)$_SESSION['admin_id'], $enabled === '1' ? 'admob_unit_enabled' : 'admob_unit_disabled', 'settings', $platform . '_' . $format);
+                    $success = $enabled === '1' ? 'Đã bật đơn vị quảng cáo.' : 'Đã tắt đơn vị quảng cáo.';
+                }
+            }
+        }
+    } elseif ($postAction === 'delete_admob_unit') {
+        if (($_SESSION['admin_role'] ?? '') !== 'super_admin') {
+            http_response_code(403);
+            $error = 'Chỉ super admin mới có thể quản lý đơn vị quảng cáo.';
+        } else {
+            $platform = trim((string)($_POST['platform'] ?? ''));
+            $format = trim((string)($_POST['format'] ?? ''));
+            if (!in_array($platform, ['android', 'ios'], true)
+                || !in_array($format, ['banner', 'native', 'interstitial', 'rewarded'], true)) {
+                $error = 'Thông tin đơn vị quảng cáo không hợp lệ.';
+            } else {
+                $key = 'admob_' . $platform . '_' . $format;
+                $db->beginTransaction();
+                try {
+                    $save = $db->prepare('INSERT INTO settings (`key`, `value`) VALUES (:key, :value) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)');
+                    $save->execute([':key' => $key . '_id', ':value' => '']);
+                    $save->execute([':key' => $key . '_enabled', ':value' => '0']);
+                    writeAdminAudit($db, (int)$_SESSION['admin_id'], 'admob_unit_deleted', 'settings', $platform . '_' . $format);
+                    $db->commit();
+                    $success = 'Đã xóa mã đơn vị quảng cáo khỏi cấu hình.';
+                } catch (Throwable $exception) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    throw $exception;
+                }
+            }
+        }
+    } elseif ($postAction === 'save_app_maintenance') {
+        if (($_SESSION['admin_role'] ?? '') !== 'super_admin') {
+            http_response_code(403);
+            $error = 'Chỉ super admin mới có thể bật hoặc tắt bảo trì toàn hệ thống.';
+        } else {
+            $maintenanceEnabled = $_POST['maintenance_enabled'] ?? '';
+            $maintenanceMessage = trim((string)($_POST['maintenance_message'] ?? ''));
+            if (!in_array($maintenanceEnabled, ['0', '1'], true) || strlen($maintenanceMessage) > 500) {
+                $error = 'Trạng thái hoặc thông báo bảo trì không hợp lệ.';
+            } else {
+                if ($maintenanceMessage === '') {
+                    $maintenanceMessage = 'We are performing scheduled maintenance. Please try again soon.';
+                }
+                try {
+                    $db->beginTransaction();
+                    $saveSetting = $db->prepare(
+                        'INSERT INTO settings (`key`, `value`) VALUES (:key, :value)
+                         ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)'
+                    );
+                    $saveSetting->execute([':key' => 'app_maintenance_enabled', ':value' => $maintenanceEnabled]);
+                    $saveSetting->execute([':key' => 'app_maintenance_message', ':value' => $maintenanceMessage]);
+                    writeAdminAudit(
+                        $db,
+                        (int)$_SESSION['admin_id'],
+                        'app_maintenance_updated',
+                        'settings',
+                        'app_maintenance',
+                        ['enabled' => $maintenanceEnabled === '1']
+                    );
+                    $db->commit();
+                    $success = $maintenanceEnabled === '1'
+                        ? 'Đã bật chế độ bảo trì. Ứng dụng sẽ nhận trạng thái mới trong lần kiểm tra tiếp theo.'
+                        : 'Đã tắt chế độ bảo trì. Ứng dụng sẽ tự kết nối lại trong lần kiểm tra tiếp theo.';
+                } catch (Throwable $exception) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    error_log('Admin app maintenance update failed: ' . $exception->getMessage());
+                    $error = 'Không thể lưu trạng thái bảo trì. Chưa có thay đổi nào được lưu.';
+                }
+            }
+        }
+    } elseif ($postAction === 'save_configured_crypto_method') {
+        $method = [
+            'id' => trim((string)($_POST['id'] ?? '')),
+            'label' => trim((string)($_POST['label'] ?? '')),
+            'asset' => strtoupper(trim((string)($_POST['asset'] ?? ''))),
+            'asset_type' => trim((string)($_POST['asset_type'] ?? '')),
+            'network_key' => strtolower(trim((string)($_POST['network_key'] ?? ''))),
+            'network_name' => trim((string)($_POST['network_name'] ?? '')),
+            'is_testnet' => $_POST['is_testnet'] ?? '',
+            'chain_id' => trim((string)($_POST['chain_id'] ?? '')) ?: null,
+            'genesis_hash' => trim((string)($_POST['genesis_hash'] ?? '')) ?: null,
+            'rpc_url' => trim((string)($_POST['rpc_url'] ?? '')),
+            'recipient_address' => trim((string)($_POST['recipient_address'] ?? '')),
+            'token_address' => trim((string)($_POST['token_address'] ?? '')) ?: null,
+            'decimals' => filter_var($_POST['decimals'] ?? null, FILTER_VALIDATE_INT),
+            'pricing_mode' => trim((string)($_POST['pricing_mode'] ?? '')),
+            'market_coin_id' => strtolower(trim((string)($_POST['market_coin_id'] ?? ''))) ?: null,
+            'manual_price_usd' => trim((string)($_POST['manual_price_usd'] ?? '')) ?: null,
+            'min_confirmations' => filter_var($_POST['min_confirmations'] ?? null, FILTER_VALIDATE_INT),
+            'expires_minutes' => filter_var($_POST['expires_minutes'] ?? null, FILTER_VALIDATE_INT),
+            'enabled' => $_POST['enabled'] ?? '',
+        ];
+        try {
+            if (
+                !in_array($method['is_testnet'], ['0', '1', 0, 1], true)
+                || !in_array($method['enabled'], ['0', '1', 0, 1], true)
+                || $method['decimals'] === false
+                || $method['min_confirmations'] === false
+                || $method['expires_minutes'] === false
+                || ($method['chain_id'] !== null && filter_var($method['chain_id'], FILTER_VALIDATE_INT) === false)
+                || !adminIsHttpsUrl($method['rpc_url'])
+            ) {
+                throw new DomainException('Check the network, RPC URL, and numeric settings.');
+            }
+            $method['is_testnet'] = (int)$method['is_testnet'];
+            $method['enabled'] = (int)$method['enabled'];
+            $method['chain_id'] = $method['chain_id'] === null ? null : (int)$method['chain_id'];
+            configuredCryptoValidateMethod($method);
+            if ($method['enabled'] === 1) {
+                configuredCryptoVerifyNetwork($method);
+            }
+
+            $db->beginTransaction();
+            $saveMethod = $db->prepare(
+                "INSERT INTO crypto_payment_methods
+                    (id, label, asset, asset_type, network_key, network_name, is_testnet,
+                     chain_id, genesis_hash, rpc_url, recipient_address, token_address, decimals,
+                     pricing_mode, market_coin_id, manual_price_usd, min_confirmations,
+                     expires_minutes, enabled)
+                 VALUES
+                    (:id, :label, :asset, :asset_type, :network_key, :network_name, :is_testnet,
+                     :chain_id, :genesis_hash, :rpc_url, :recipient_address, :token_address, :decimals,
+                     :pricing_mode, :market_coin_id, :manual_price_usd, :min_confirmations,
+                     :expires_minutes, :enabled)
+                 ON DUPLICATE KEY UPDATE
+                    label = VALUES(label), asset = VALUES(asset), asset_type = VALUES(asset_type),
+                    network_key = VALUES(network_key), network_name = VALUES(network_name),
+                    is_testnet = VALUES(is_testnet), chain_id = VALUES(chain_id),
+                    genesis_hash = VALUES(genesis_hash), rpc_url = VALUES(rpc_url),
+                    recipient_address = VALUES(recipient_address), token_address = VALUES(token_address),
+                    decimals = VALUES(decimals), pricing_mode = VALUES(pricing_mode),
+                    market_coin_id = VALUES(market_coin_id), manual_price_usd = VALUES(manual_price_usd),
+                    min_confirmations = VALUES(min_confirmations), expires_minutes = VALUES(expires_minutes),
+                    enabled = VALUES(enabled)"
+            );
+            $saveMethod->execute([
+                ':id' => $method['id'],
+                ':label' => $method['label'],
+                ':asset' => $method['asset'],
+                ':asset_type' => $method['asset_type'],
+                ':network_key' => $method['network_key'],
+                ':network_name' => $method['network_name'],
+                ':is_testnet' => $method['is_testnet'],
+                ':chain_id' => $method['chain_id'],
+                ':genesis_hash' => $method['genesis_hash'],
+                ':rpc_url' => $method['rpc_url'],
+                ':recipient_address' => $method['recipient_address'],
+                ':token_address' => $method['token_address'],
+                ':decimals' => $method['decimals'],
+                ':pricing_mode' => $method['pricing_mode'],
+                ':market_coin_id' => $method['market_coin_id'],
+                ':manual_price_usd' => $method['manual_price_usd'],
+                ':min_confirmations' => $method['min_confirmations'],
+                ':expires_minutes' => $method['expires_minutes'],
+                ':enabled' => $method['enabled'],
+            ]);
+            writeAdminAudit(
+                $db,
+                (int)$_SESSION['admin_id'],
+                'configured_crypto_method_saved',
+                'crypto_payment_method',
+                $method['id'],
+                [
+                    'asset' => $method['asset'],
+                    'asset_type' => $method['asset_type'],
+                    'network_key' => $method['network_key'],
+                    'is_testnet' => (bool)$method['is_testnet'],
+                    'enabled' => (bool)$method['enabled'],
+                ]
+            );
+            $db->commit();
+            $success = 'Đã lưu phương thức crypto. Cấu hình chỉ áp dụng cho đơn mới.';
+        } catch (DomainException $exception) {
+            if ($db->inTransaction()) $db->rollBack();
+            $error = $exception->getMessage();
+        } catch (Throwable $exception) {
+            if ($db->inTransaction()) $db->rollBack();
+            error_log('Configured crypto payment method save failed: ' . $exception->getMessage());
+            $error = 'Không thể lưu phương thức crypto. Hãy kiểm tra kết nối mạng, token và cấu hình.';
+        }
     } elseif (in_array($postAction, ['save_polygon_payment_settings', 'save_solana_payment_settings'], true)) {
         $method = $postAction === 'save_polygon_payment_settings' ? 'polygon' : 'solana';
         $network = trim($_POST['payment_network'] ?? '');
@@ -1130,6 +1541,46 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $adminRole = $_SESSION['admin_role'];
+    $appMaintenanceEnabled = (adminSettingValue($db, 'app_maintenance_enabled', '0') ?? '0') === '1';
+    $appMaintenanceMessage = adminSettingValue(
+        $db,
+        'app_maintenance_message',
+        'We are performing scheduled maintenance. Please try again soon.'
+    ) ?? 'We are performing scheduled maintenance. Please try again soon.';
+    $admobConfig = [
+        'enabled' => adminSettingValue($db, 'admob_enabled', '0') ?? '0',
+        'test_mode' => adminSettingValue($db, 'admob_test_mode', '1') ?? '1',
+        'rewarded_coins' => adminSettingValue($db, 'admob_rewarded_coins', '10') ?? '10',
+        'android_app_id' => '',
+        'android_banner_id' => '',
+        'android_native_id' => '',
+        'android_interstitial_id' => '',
+        'android_rewarded_id' => '',
+        'ios_app_id' => '',
+        'ios_banner_id' => '',
+        'ios_native_id' => '',
+        'ios_interstitial_id' => '',
+        'ios_rewarded_id' => '',
+    ];
+    foreach (array_keys($admobConfig) as $admobKey) {
+        if (in_array($admobKey, ['enabled', 'test_mode', 'rewarded_coins'], true)) continue;
+        $admobConfig[$admobKey] = adminSettingValue($db, 'admob_' . $admobKey, '') ?? '';
+    }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST'
+        && ($_POST['action'] ?? '') === 'save_admob_config'
+        && $error !== '') {
+        foreach (array_keys($admobConfig) as $admobKey) {
+            $postKey = match ($admobKey) {
+                'enabled' => 'admob_enabled',
+                'test_mode' => 'admob_test_mode',
+                'rewarded_coins' => 'admob_rewarded_coins',
+                default => $admobKey,
+            };
+            if (isset($_POST[$postKey]) && is_string($_POST[$postKey])) {
+                $admobConfig[$admobKey] = trim($_POST[$postKey]);
+            }
+        }
+    }
     $polygonActiveNetwork = adminSettingValue(
         $db,
         'crypto_polygon_active_network',
@@ -1164,10 +1615,47 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $solanaAdminSettings = solanaPaymentSettings($db, $solanaAdminNetwork);
 
+    $configuredCryptoMethods = $db->query(
+        'SELECT id, label, asset, asset_type, network_name, is_testnet, enabled
+         FROM crypto_payment_methods ORDER BY created_at DESC, id'
+    )->fetchAll(PDO::FETCH_ASSOC);
+    $editConfiguredCryptoId = adminQueryString('edit_crypto_method');
+    $configuredCryptoEdit = null;
+    if ($editConfiguredCryptoId !== '') {
+        $editMethodQuery = $db->prepare('SELECT * FROM crypto_payment_methods WHERE id = :id LIMIT 1');
+        $editMethodQuery->execute([':id' => $editConfiguredCryptoId]);
+        $configuredCryptoEdit = $editMethodQuery->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+    $configuredCryptoForm = $_SERVER['REQUEST_METHOD'] === 'POST'
+        && ($_POST['action'] ?? '') === 'save_configured_crypto_method'
+        ? $_POST
+        : ($configuredCryptoEdit ?? [
+            'id' => '',
+            'label' => '',
+            'asset' => '',
+            'asset_type' => 'evm_token',
+            'network_key' => '',
+            'network_name' => '',
+            'is_testnet' => '1',
+            'chain_id' => '',
+            'genesis_hash' => '',
+            'rpc_url' => '',
+            'recipient_address' => '',
+            'token_address' => '',
+            'decimals' => '18',
+            'pricing_mode' => 'manual',
+            'market_coin_id' => '',
+            'manual_price_usd' => '',
+            'min_confirmations' => '1',
+            'expires_minutes' => '1440',
+            'enabled' => '0',
+        ]);
+
     $tabPermissions = [
         'dashboard' => 'dashboard', 'users' => 'users', 'posts' => 'reports',
         'reports' => 'reports', 'parties' => 'parties', 'wallet' => 'finance', 'ledger' => 'finance',
-        'shop' => 'shop', 'admins' => 'admins', 'audit' => 'audit',
+        'shop' => 'shop', 'admins' => 'admins', 'audit' => 'audit', 'devices' => 'devices',
+        'settings' => 'settings', 'ads' => 'settings',
     ];
     if (!isset($tabPermissions[$tab]) || !adminHasPermission($adminRole, $tabPermissions[$tab])) {
         $tab = 'dashboard';
@@ -1354,6 +1842,54 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $auditRows = $db->query("SELECT l.*, u.full_name AS admin_name
         FROM admin_audit_log l LEFT JOIN users u ON u.id = l.actor_id
         ORDER BY l.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+    $devicePolicy = deviceSecurityConfig($db);
+    $deviceRows = [];
+    $totalDevicePages = 1;
+    $totalDevices = 0;
+    if ($tab === 'devices') {
+        $deviceConditions = [];
+        $deviceParams = [];
+        if ($deviceSearch !== '') {
+            $deviceConditions[] = "(d.device_id LIKE :device_id OR EXISTS (
+                SELECT 1 FROM user_devices search_ud
+                INNER JOIN users search_user ON search_user.id = search_ud.user_id
+                WHERE search_ud.device_id = d.device_id
+                  AND (search_user.email LIKE :device_email OR search_user.full_name LIKE :device_name)
+            ))";
+            $deviceParams = [
+                ':device_id' => '%' . $deviceSearch . '%',
+                ':device_email' => '%' . $deviceSearch . '%',
+                ':device_name' => '%' . $deviceSearch . '%',
+            ];
+        }
+        $deviceWhere = $deviceConditions ? ' WHERE ' . implode(' AND ', $deviceConditions) : '';
+        $deviceCount = $db->prepare('SELECT COUNT(*) FROM device_installations d' . $deviceWhere);
+        $deviceCount->execute($deviceParams);
+        $totalDevices = (int)$deviceCount->fetchColumn();
+        $totalDevicePages = max(1, (int)ceil($totalDevices / $deviceLimit));
+        $devicePage = min($devicePage, $totalDevicePages);
+        $deviceOffset = ($devicePage - 1) * $deviceLimit;
+
+        $deviceStmt = $db->prepare(
+            "SELECT d.device_id, d.is_blocked, d.block_reason, d.first_seen_at, d.last_seen_at,
+                    COUNT(DISTINCT ud.user_id) AS account_count,
+                    GROUP_CONCAT(DISTINCT CONCAT(u.full_name, ' <', u.email, '>') ORDER BY u.id SEPARATOR ', ') AS accounts
+             FROM device_installations d
+             LEFT JOIN user_devices ud ON ud.device_id = d.device_id
+             LEFT JOIN users u ON u.id = ud.user_id
+             $deviceWhere
+             GROUP BY d.device_id
+             ORDER BY d.last_seen_at DESC, d.device_id
+             LIMIT :limit OFFSET :offset"
+        );
+        foreach ($deviceParams as $key => $value) {
+            $deviceStmt->bindValue($key, $value, PDO::PARAM_STR);
+        }
+        $deviceStmt->bindValue(':limit', $deviceLimit, PDO::PARAM_INT);
+        $deviceStmt->bindValue(':offset', $deviceOffset, PDO::PARAM_INT);
+        $deviceStmt->execute();
+        $deviceRows = $deviceStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
 ?>
     <!-- RESPONSIVE DASHBOARD LAYOUT -->
     <div class="flex h-screen overflow-hidden bg-gray-100">
@@ -1376,12 +1912,15 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $navItems = [
                     'dashboard' => ['dashboard', 'fa-chart-line', 'Tổng Quan'],
                     'users' => ['users', 'fa-users', 'Quản Lý Người Dùng'],
+                    'devices' => ['devices', 'fa-mobile-screen-button', 'Quản Lý Thiết Bị'],
                     'parties' => ['parties', 'fa-headphones', 'Quản Lý Phòng Party'],
                     'posts' => ['reports', 'fa-newspaper', 'Kiểm Duyệt Bài Đăng'],
                     'reports' => ['reports', 'fa-flag', 'Quản Lý Tố Cáo'],
                     'wallet' => ['finance', 'fa-wallet', 'Ví & Giao Dịch'],
                     'ledger' => ['finance', 'fa-book', 'Sổ Cái VPC'],
                     'shop' => ['shop', 'fa-store', 'Quản Lý Shop'],
+                    'settings' => ['settings', 'fa-gear', 'Cài Đặt'],
+                    'ads' => ['settings', 'fa-rectangle-ad', 'Quản Lý Quảng Cáo'],
                     'admins' => ['admins', 'fa-user-shield', 'Phân Quyền Admin'],
                     'audit' => ['audit', 'fa-clipboard-list', 'Nhật Ký Quản Trị'],
                 ];
@@ -1416,11 +1955,14 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         <?= htmlspecialchars([
                             'dashboard' => 'Tổng Quan',
                             'users' => 'Quản Lý Người Dùng',
+                            'devices' => 'Quản Lý Thiết Bị',
                             'posts' => 'Kiểm Duyệt Bài Đăng',
                             'reports' => 'Quản Lý Tố Cáo',
                             'wallet' => 'Ví & Giao Dịch Tài Chính',
                             'ledger' => 'Sổ Cái VPC',
                             'shop' => 'Quản Lý Shop',
+                            'settings' => 'Cài Đặt Hệ Thống',
+                            'ads' => 'Quản Lý Quảng Cáo AdMob',
                             'admins' => 'Phân Quyền Admin',
                             'audit' => 'Nhật Ký Quản Trị',
                         ][$tab] ?? 'Tổng Quan') ?>
@@ -2150,7 +2692,28 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     </script>
                 <?php elseif ($tab === 'wallet'): ?>
                     <!-- WALLET & TRANSACTIONS TAB -->
+                    <?php
+                    $walletSection = match ($_SERVER['REQUEST_METHOD'] === 'POST' ? ($_POST['action'] ?? '') : '') {
+                        'save_configured_crypto_method' => 'methods',
+                        'delete_transaction' => 'history',
+                        'save_polygon_payment_settings', 'save_solana_payment_settings' => 'main',
+                        default => adminQueryString('wallet_section', $configuredCryptoEdit ? 'methods' : 'main'),
+                    };
+                    if (!in_array($walletSection, ['main', 'methods', 'history'], true)) $walletSection = 'main';
+                    ?>
                     <div class="space-y-8">
+                        <nav class="flex flex-wrap gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm" aria-label="Các mục tài chính">
+                            <?php foreach ([
+                                'main' => ['Main', 'fa-house'],
+                                'methods' => ['Thêm phương thức thanh toán', 'fa-circle-plus'],
+                                'history' => ['Lịch sử người dùng đã thanh toán', 'fa-clock-rotate-left'],
+                            ] as $sectionKey => [$sectionLabel, $sectionIcon]): ?>
+                                <a href="<?= htmlspecialchars('admin.php?' . http_build_query(['tab' => 'wallet', 'wallet_section' => $sectionKey])) ?>" class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition <?= $walletSection === $sectionKey ? 'bg-purple-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900' ?>">
+                                    <i class="fa-solid <?= $sectionIcon ?>"></i><span><?= htmlspecialchars($sectionLabel) ?></span>
+                                </a>
+                            <?php endforeach; ?>
+                        </nav>
+                        <?php if ($walletSection === 'main'): ?>
                         <!-- Stats Grid -->
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6">
                             <div class="bg-white p-5 md:p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
@@ -2175,7 +2738,201 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <div class="p-3 bg-blue-50 text-blue-500 rounded-xl text-lg md:text-xl"><i class="fa-solid fa-receipt"></i></div>
                             </div>
                         </div>
+                        <?php endif; ?>
 
+                        <?php if ($walletSection === 'methods'): ?>
+                        <section class="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 md:p-6 xl:p-7">
+                            <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                <div class="flex items-center gap-3">
+                                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-50 text-purple-600"><i class="fa-solid fa-sliders"></i></span>
+                                    <div><h3 class="text-base md:text-lg font-bold text-gray-900">Phương thức crypto tùy chỉnh</h3><p class="mt-1 text-xs text-gray-500">Tạo và quản lý mạng thanh toán crypto của bạn</p></div>
+                                </div>
+                                <?php if ($configuredCryptoEdit): ?>
+                                    <span class="inline-flex w-fit items-center gap-2 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700"><i class="fa-solid fa-pen-to-square"></i> Đang chỉnh sửa</span>
+                                <?php else: ?>
+                                    <span class="inline-flex w-fit items-center gap-2 rounded-full bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-600"><i class="fa-solid fa-circle-plus"></i> Thêm phương thức</span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="mb-5 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs leading-5 text-blue-900">
+                                Thêm EVM native/token hoặc Solana native/SPL. Khi bật, hệ thống sẽ kiểm tra RPC, chain/cluster và thông tin token. Đơn đã tạo giữ nguyên cấu hình tại thời điểm tạo.
+                            </div>
+                            <form method="POST" id="configuredCryptoMethodForm" class="space-y-4" onsubmit="return confirm('Bật phương thức sẽ nhận tiền trên mạng đã chọn. Hãy xác nhận đây là mạng, token và địa chỉ ví chính xác. Tiếp tục?')">
+                                <input type="hidden" name="tab" value="wallet">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="action" value="save_configured_crypto_method">
+
+                                <div class="grid grid-cols-1 gap-3 2xl:grid-cols-2">
+                                <details open class="group overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-purple-200 hover:shadow-md">
+                                    <summary class="flex cursor-pointer list-none items-center gap-3 bg-gray-50/80 px-4 py-3.5 transition hover:bg-purple-50/60" style="list-style:none">
+                                        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 text-sm font-bold text-purple-700">01</span>
+                                        <span class="flex-1">
+                                            <span class="block text-sm font-semibold text-gray-800">Thông tin phương thức</span>
+                                            <span class="block text-xs text-gray-500">Định danh, tên hiển thị và trạng thái</span>
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down text-xs text-gray-400 transition group-open:rotate-180"></i>
+                                    </summary>
+                                    <div class="grid grid-cols-1 gap-4 border-t border-gray-100 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                                        <label class="block text-xs font-medium text-gray-600">Method ID (cfg_...)
+                                            <input name="id" required maxlength="64" pattern="cfg_[a-z0-9][a-z0-9_-]{1,59}" value="<?= htmlspecialchars((string)($configuredCryptoForm['id'] ?? '')) ?>" <?= $configuredCryptoEdit ? 'readonly' : '' ?> class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="cfg_eth_usdc">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Tên hiển thị
+                                            <input name="label" required maxlength="100" value="<?= htmlspecialchars((string)($configuredCryptoForm['label'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="USDC - Ethereum">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Ticker tài sản
+                                            <input name="asset" required maxlength="20" pattern="[A-Za-z0-9]{2,20}" value="<?= htmlspecialchars((string)($configuredCryptoForm['asset'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="USDC">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Loại tài sản
+                                            <select name="asset_type" class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                                <?php foreach (['evm_native' => 'EVM native', 'evm_token' => 'EVM token', 'solana_native' => 'Solana native', 'solana_spl' => 'Solana SPL'] as $type => $typeLabel): ?>
+                                                    <option value="<?= $type ?>" <?= ($configuredCryptoForm['asset_type'] ?? '') === $type ? 'selected' : '' ?>><?= $typeLabel ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Trạng thái
+                                            <select name="enabled" class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                                <option value="0" <?= (string)($configuredCryptoForm['enabled'] ?? '') === '0' ? 'selected' : '' ?>>Tắt</option>
+                                                <option value="1" <?= (string)($configuredCryptoForm['enabled'] ?? '') === '1' ? 'selected' : '' ?>>Bật sau khi kiểm tra kết nối</option>
+                                            </select>
+                                        </label>
+                                    </div>
+                                </details>
+
+                                <details class="group overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-blue-200 hover:shadow-md">
+                                    <summary class="flex cursor-pointer list-none items-center gap-3 bg-gray-50/80 px-4 py-3.5 transition hover:bg-blue-50/60" style="list-style:none">
+                                        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 text-sm font-bold text-blue-700">02</span>
+                                        <span class="flex-1">
+                                            <span class="block text-sm font-semibold text-gray-800">Mạng & kết nối RPC</span>
+                                            <span class="block text-xs text-gray-500">Network key, chain/cluster và RPC HTTPS</span>
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down text-xs text-gray-400 transition group-open:rotate-180"></i>
+                                    </summary>
+                                    <div class="grid grid-cols-1 gap-4 border-t border-gray-100 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                                        <label class="block text-xs font-medium text-gray-600">Network key
+                                            <input name="network_key" required maxlength="48" pattern="[a-z0-9][a-z0-9_-]{1,47}" value="<?= htmlspecialchars((string)($configuredCryptoForm['network_key'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="ethereum-mainnet">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Tên mạng
+                                            <input name="network_name" required maxlength="80" value="<?= htmlspecialchars((string)($configuredCryptoForm['network_name'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="Ethereum Mainnet">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Mạng
+                                            <select name="is_testnet" class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                                <option value="1" <?= (string)($configuredCryptoForm['is_testnet'] ?? '') === '1' ? 'selected' : '' ?>>Testnet</option>
+                                                <option value="0" <?= (string)($configuredCryptoForm['is_testnet'] ?? '') === '0' ? 'selected' : '' ?>>Mainnet</option>
+                                            </select>
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">EVM chain ID <span class="font-normal text-gray-400">(để trống với Solana)</span>
+                                            <input type="number" min="1" name="chain_id" value="<?= htmlspecialchars((string)($configuredCryptoForm['chain_id'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600 sm:col-span-2">Solana genesis hash <span class="font-normal text-gray-400">(để trống với EVM)</span>
+                                            <input name="genesis_hash" maxlength="64" value="<?= htmlspecialchars((string)($configuredCryptoForm['genesis_hash'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600 sm:col-span-2 xl:col-span-3">RPC URL HTTPS <span class="font-normal text-gray-400">(không dùng URL chứa API key/bí mật)</span>
+                                            <input type="url" name="rpc_url" required maxlength="2048" value="<?= htmlspecialchars((string)($configuredCryptoForm['rpc_url'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="https://...">
+                                        </label>
+                                    </div>
+                                </details>
+
+                                <details class="group overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-green-200 hover:shadow-md">
+                                    <summary class="flex cursor-pointer list-none items-center gap-3 bg-gray-50/80 px-4 py-3.5 transition hover:bg-green-50/60" style="list-style:none">
+                                        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-green-100 text-sm font-bold text-green-700">03</span>
+                                        <span class="flex-1">
+                                            <span class="block text-sm font-semibold text-gray-800">Tài sản & ví nhận</span>
+                                            <span class="block text-xs text-gray-500">Địa chỉ nhận, token contract/mint và decimals</span>
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down text-xs text-gray-400 transition group-open:rotate-180"></i>
+                                    </summary>
+                                    <div class="grid grid-cols-1 gap-4 border-t border-gray-100 p-4 sm:grid-cols-2">
+                                        <label class="block text-xs font-medium text-gray-600 sm:col-span-2">Địa chỉ ví nhận
+                                            <input name="recipient_address" required maxlength="128" value="<?= htmlspecialchars((string)($configuredCryptoForm['recipient_address'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Token contract / SPL mint <span class="font-normal text-gray-400">(để trống với native)</span>
+                                            <input name="token_address" maxlength="128" value="<?= htmlspecialchars((string)($configuredCryptoForm['token_address'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Decimals
+                                            <input type="number" min="0" max="18" name="decimals" required value="<?= htmlspecialchars((string)($configuredCryptoForm['decimals'] ?? '18')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                    </div>
+                                </details>
+
+                                <details class="group overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-amber-200 hover:shadow-md">
+                                    <summary class="flex cursor-pointer list-none items-center gap-3 bg-gray-50/80 px-4 py-3.5 transition hover:bg-amber-50/60" style="list-style:none">
+                                        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-sm font-bold text-amber-700">04</span>
+                                        <span class="flex-1">
+                                            <span class="block text-sm font-semibold text-gray-800">Định giá & xác nhận giao dịch</span>
+                                            <span class="block text-xs text-gray-500">Giá coin, số xác nhận và thời hạn đơn</span>
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down text-xs text-gray-400 transition group-open:rotate-180"></i>
+                                    </summary>
+                                    <div class="grid grid-cols-1 gap-4 border-t border-gray-100 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                                        <label class="block text-xs font-medium text-gray-600">Định giá
+                                            <select name="pricing_mode" class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                                <option value="manual" <?= ($configuredCryptoForm['pricing_mode'] ?? '') === 'manual' ? 'selected' : '' ?>>Giá USD do admin đặt</option>
+                                                <option value="market" <?= ($configuredCryptoForm['pricing_mode'] ?? '') === 'market' ? 'selected' : '' ?>>CoinGecko coin ID</option>
+                                            </select>
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">CoinGecko ID
+                                            <input name="market_coin_id" maxlength="80" value="<?= htmlspecialchars((string)($configuredCryptoForm['market_coin_id'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" placeholder="ethereum">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Giá USD / 1 coin <span class="font-normal text-gray-400">(manual)</span>
+                                            <input type="number" min="0.000001" max="10000" step="0.000001" name="manual_price_usd" value="<?= htmlspecialchars((string)($configuredCryptoForm['manual_price_usd'] ?? '')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">EVM confirmations <span class="font-normal text-gray-400">(Solana cố định 1)</span>
+                                            <input type="number" min="1" max="100000" name="min_confirmations" required value="<?= htmlspecialchars((string)($configuredCryptoForm['min_confirmations'] ?? '1')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                        <label class="block text-xs font-medium text-gray-600">Thời hạn đơn <span class="font-normal text-gray-400">(phút)</span>
+                                            <input type="number" min="5" max="10080" name="expires_minutes" required value="<?= htmlspecialchars((string)($configuredCryptoForm['expires_minutes'] ?? '1440')) ?>" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100">
+                                        </label>
+                                    </div>
+                                </details>
+
+                                </div>
+
+                                <div class="flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:flex-row sm:items-center">
+                                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-purple-700">
+                                        <i class="fa-solid fa-floppy-disk"></i> Lưu / kiểm tra phương thức
+                                    </button>
+                                    <a href="admin.php?tab=wallet&amp;wallet_section=methods" class="rounded-lg border border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-600 transition hover:bg-gray-100">Thêm mới</a>
+                                    <span class="text-xs leading-5 text-gray-500 sm:ml-auto sm:max-w-xs sm:text-right">Mở từng nhóm để chỉnh cấu hình. Khi bật, hệ thống sẽ kiểm tra kết nối trước khi lưu.</span>
+                                </div>
+                            </form>
+                            <script>
+                                (function () {
+                                    const form = document.getElementById('configuredCryptoMethodForm');
+                                    if (!form) return;
+                                    form.addEventListener('invalid', function (event) {
+                                        const group = event.target.closest('details');
+                                        if (group) group.open = true;
+                                    }, true);
+                                })();
+                            </script>
+
+
+                            <div class="mt-7 overflow-hidden rounded-xl border border-gray-200">
+                                <div class="border-b border-gray-100 bg-white px-4 py-3">
+                                    <h4 class="text-sm font-bold text-gray-800">Phương thức đã cấu hình <span class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600"><?= count($configuredCryptoMethods) ?></span></h4>
+                                </div>
+                                <div class="overflow-x-auto">
+                                <table class="w-full text-left min-w-[700px] text-sm">
+                                    <thead class="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
+                                        <tr><th class="p-3">Phương thức</th><th class="p-3">Mạng</th><th class="p-3">Loại</th><th class="p-3">Trạng thái</th><th class="p-3">Cấu hình</th></tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <?php foreach ($configuredCryptoMethods as $configuredMethod): ?>
+                                            <tr class="transition hover:bg-gray-50/80">
+                                                <td class="p-3 font-semibold text-gray-800"><?= htmlspecialchars($configuredMethod['label']) ?><div class="mt-1 text-xs font-normal text-gray-500"><?= htmlspecialchars($configuredMethod['asset']) ?> · <?= htmlspecialchars($configuredMethod['id']) ?></div></td>
+                                                <td class="p-3"><?= htmlspecialchars($configuredMethod['network_name']) ?><?= (int)$configuredMethod['is_testnet'] === 1 ? ' (testnet)' : ' (mainnet)' ?></td>
+                                                <td class="p-3"><?= htmlspecialchars($configuredMethod['asset_type']) ?></td>
+                                                <td class="p-3"><span class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold <?= (int)$configuredMethod['enabled'] === 1 ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600' ?>"><?= (int)$configuredMethod['enabled'] === 1 ? 'Đang bật' : 'Đã tắt' ?></span></td>
+                                                <td class="p-3"><a class="inline-flex items-center gap-1 rounded-lg border border-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-50" href="<?= htmlspecialchars('admin.php?tab=wallet&wallet_section=methods&edit_crypto_method=' . rawurlencode($configuredMethod['id'])) ?>"><i class="fa-solid fa-pen"></i> Sửa</a></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                        <?php if (!$configuredCryptoMethods): ?><tr><td class="p-4 text-gray-500" colspan="5">Chưa có phương thức tùy chỉnh.</td></tr><?php endif; ?>
+                                    </tbody>
+                                </table>
+                                </div>
+                            </div>
+                        </section>
+                        <?php endif; ?>
+                        <?php if ($walletSection === 'main'): ?>
                         <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
                             <section class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 md:p-6">
                                 <h3 class="text-base md:text-lg font-bold text-gray-800 mb-2 flex items-center gap-2">
@@ -2262,13 +3019,17 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </section>
                         </div>
                         <p class="text-xs text-gray-500">PayPal checkout vẫn tắt. Các cấu hình RPC và địa chỉ ví chỉ áp dụng cho đơn hàng mới; đơn đang chờ vẫn được xác minh theo mạng và địa chỉ đã lưu khi tạo đơn.</p>
+                        <?php endif; ?>
 
+                        <?php if ($walletSection === 'history'): ?>
                         <!-- Transaction Logs Table -->
                         <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
                             <div class="p-4 md:p-6 border-b border-gray-100">
-                                <h3 class="text-base md:text-lg font-bold text-gray-800">Lịch Sử Giao Dịch Nạp Xu Của Người Chơi</h3>
+                                <h3 class="text-base md:text-lg font-bold text-gray-800">Lịch sử người dùng đã thanh toán</h3>
+                                <p class="mt-1 text-sm text-gray-500">Theo dõi giao dịch thanh toán và nạp coin của người chơi.</p>
                                 <form method="GET" class="mt-4 flex flex-wrap gap-2">
                                     <input type="hidden" name="tab" value="wallet">
+                                    <input type="hidden" name="wallet_section" value="history">
                                     <input name="tx_search" value="<?= htmlspecialchars($txSearch) ?>" placeholder="Email hoặc tên người dùng" class="border rounded px-3 py-2 text-sm">
                                     <select name="tx_status" class="border rounded px-3 py-2 text-sm">
                                         <option value="">Mọi trạng thái</option>
@@ -2330,16 +3091,250 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <span>Trang <?= $txPage ?> / <?= $totalTxPages ?> (<?= $totalTx ?> giao dịch)</span>
                                     <div class="flex gap-2">
                                         <?php if ($txPage > 1): ?>
-                                            <a class="px-3 py-1 bg-gray-200 rounded" href="admin.php?<?= htmlspecialchars(http_build_query(['tab' => 'wallet', 'tx_page' => $txPage - 1, 'tx_search' => $txSearch, 'tx_status' => $txStatus, 'tx_from' => $txDateFrom, 'tx_to' => $txDateTo])) ?>">Trước</a>
+                                            <a class="px-3 py-1 bg-gray-200 rounded" href="admin.php?<?= htmlspecialchars(http_build_query(['tab' => 'wallet', 'wallet_section' => 'history', 'tx_page' => $txPage - 1, 'tx_search' => $txSearch, 'tx_status' => $txStatus, 'tx_from' => $txDateFrom, 'tx_to' => $txDateTo])) ?>">Trước</a>
                                         <?php endif; ?>
                                         <?php if ($txPage < $totalTxPages): ?>
-                                            <a class="px-3 py-1 bg-gray-200 rounded" href="admin.php?<?= htmlspecialchars(http_build_query(['tab' => 'wallet', 'tx_page' => $txPage + 1, 'tx_search' => $txSearch, 'tx_status' => $txStatus, 'tx_from' => $txDateFrom, 'tx_to' => $txDateTo])) ?>">Sau</a>
+                                            <a class="px-3 py-1 bg-gray-200 rounded" href="admin.php?<?= htmlspecialchars(http_build_query(['tab' => 'wallet', 'wallet_section' => 'history', 'tx_page' => $txPage + 1, 'tx_search' => $txSearch, 'tx_status' => $txStatus, 'tx_from' => $txDateFrom, 'tx_to' => $txDateTo])) ?>">Sau</a>
                                         <?php endif; ?>
                                     </div>
                                 </div>
                             <?php endif; ?>
                         </div>
+                        <?php endif; ?>
                     </div>
+                <?php elseif ($tab === 'ads'): ?>
+                    <?php if ($adminRole === 'super_admin'): ?>
+                    <?php
+                        $adsSection = $_SERVER['REQUEST_METHOD'] === 'POST'
+                            ? (string)($_POST['ads_section'] ?? 'config')
+                            : (string)($_GET['ads_section'] ?? 'config');
+                        $adsSection = $adsSection === 'units' ? 'units' : 'config';
+                    ?>
+                    <div class="mx-auto mb-6 flex max-w-6xl gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm">
+                        <a href="admin.php?tab=ads&ads_section=config" class="flex-1 rounded-xl px-4 py-3 text-center text-sm font-semibold <?= $adsSection === 'config' ? 'bg-red-500 text-white' : 'text-gray-600 hover:bg-gray-50' ?>">Cấu hình quảng cáo</a>
+                        <a href="admin.php?tab=ads&ads_section=units" class="flex-1 rounded-xl px-4 py-3 text-center text-sm font-semibold <?= $adsSection === 'units' ? 'bg-red-500 text-white' : 'text-gray-600 hover:bg-gray-50' ?>">Danh sách quảng cáo</a>
+                    </div>
+                    <?php if ($adsSection === 'units'): ?>
+                        <?php
+                            $admobListRows = [];
+                            $admobListFormats = ['banner' => 'Banner', 'native' => 'Native', 'interstitial' => 'Interstitial', 'rewarded' => 'Rewarded video'];
+                            foreach (['android' => 'Android', 'ios' => 'iOS'] as $platformKey => $platformName) {
+                                foreach ($admobListFormats as $formatKey => $formatName) {
+                                    $unitId = trim((string)$admobConfig[$platformKey . '_' . $formatKey . '_id']);
+                                    if ($unitId === '') continue;
+                                    $unitEnabled = (adminSettingValue($db, 'admob_' . $platformKey . '_' . $formatKey . '_enabled') ?? '1') === '1';
+                                    $admobListRows[] = [
+                                        'platform' => $platformKey,
+                                        'platform_name' => $platformName,
+                                        'format' => $formatKey,
+                                        'format_name' => $formatName,
+                                        'unit_id' => $unitId,
+                                        'enabled' => $unitEnabled,
+                                    ];
+                                }
+                            }
+                        ?>
+                        <section class="mx-auto max-w-6xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-5 md:px-7">
+                                <div>
+                                    <h2 class="text-lg font-bold text-gray-900">Danh sách đơn vị quảng cáo</h2>
+                                    <p class="mt-1 text-sm text-gray-500">Xem trạng thái, chỉnh sửa mã hoặc xóa cấu hình từng đơn vị.</p>
+                                </div>
+                                <a href="admin.php?tab=ads&ads_section=config" class="rounded-lg px-4 py-2 text-sm font-semibold text-white" style="background:#ef4444">+ Thêm quảng cáo</a>
+                            </div>
+                            <div class="px-5 pt-4 md:px-7">
+                                <div class="rounded-xl px-4 py-3 text-sm <?= $admobConfig['enabled'] === '1' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800' ?>">
+                                    <?= $admobConfig['enabled'] === '1' ? 'Quảng cáo toàn ứng dụng đang bật.' : 'Quảng cáo toàn ứng dụng đang tắt; trạng thái từng đơn vị vẫn được lưu.' ?>
+                                    Chế độ: <strong><?= $admobConfig['test_mode'] === '1' ? 'Thử nghiệm' : 'Production' ?></strong>.
+                                </div>
+                            </div>
+                            <div class="overflow-x-auto p-5 md:p-7">
+                                <table class="min-w-full text-left text-sm">
+                                    <thead><tr class="border-b bg-gray-50 text-xs uppercase text-gray-500"><th class="px-3 py-3">Định dạng</th><th class="px-3 py-3">Nền tảng</th><th class="px-3 py-3">Ad Unit ID</th><th class="px-3 py-3">Trạng thái</th><th class="px-3 py-3">Thao tác</th></tr></thead>
+                                    <tbody>
+                                    <?php if ($admobListRows === []): ?>
+                                        <tr><td colspan="5" class="px-3 py-10 text-center text-gray-500">Chưa có đơn vị quảng cáo nào. Hãy thêm mã ở tab “Cấu hình quảng cáo”.</td></tr>
+                                    <?php else: foreach ($admobListRows as $row): ?>
+                                        <?php $isUnitActive = $row['enabled'] && $admobConfig['enabled'] === '1'; ?>
+                                        <tr class="border-b last:border-0">
+                                            <td class="px-3 py-4 font-semibold text-gray-900"><?= htmlspecialchars($row['format_name']) ?></td>
+                                            <td class="px-3 py-4 text-gray-600"><?= htmlspecialchars($row['platform_name']) ?></td>
+                                            <td class="max-w-xs break-all px-3 py-4 font-mono text-xs text-gray-600"><?= htmlspecialchars($row['unit_id']) ?></td>
+                                            <td class="px-3 py-4"><span class="rounded-full px-3 py-1 text-xs font-semibold <?= $isUnitActive ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600' ?>"><?= $isUnitActive ? 'Đang hoạt động' : ($row['enabled'] ? 'Tắt toàn hệ thống' : 'Đã tắt') ?></span></td>
+                                            <td class="px-3 py-4"><div class="flex flex-wrap gap-2">
+                                                <a href="admin.php?tab=ads&ads_section=config#admob-<?= htmlspecialchars($row['platform'] . '-' . $row['format']) ?>" class="rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700">Sửa</a>
+                                                <form method="POST" class="inline">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>"><input type="hidden" name="tab" value="ads"><input type="hidden" name="ads_section" value="units"><input type="hidden" name="action" value="toggle_admob_unit"><input type="hidden" name="platform" value="<?= htmlspecialchars($row['platform']) ?>"><input type="hidden" name="format" value="<?= htmlspecialchars($row['format']) ?>"><input type="hidden" name="enabled" value="<?= $row['enabled'] ? '0' : '1' ?>">
+                                                    <button type="submit" class="rounded-lg px-3 py-2 text-xs font-semibold text-white" style="background:<?= $row['enabled'] ? '#475569' : '#059669' ?>"><?= $row['enabled'] ? 'Tắt' : 'Bật' ?></button>
+                                                </form>
+                                                <form method="POST" class="inline" onsubmit="return confirm('Xóa mã đơn vị quảng cáo này khỏi cấu hình?')">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>"><input type="hidden" name="tab" value="ads"><input type="hidden" name="ads_section" value="units"><input type="hidden" name="action" value="delete_admob_unit"><input type="hidden" name="platform" value="<?= htmlspecialchars($row['platform']) ?>"><input type="hidden" name="format" value="<?= htmlspecialchars($row['format']) ?>">
+                                                    <button type="submit" class="rounded-lg px-3 py-2 text-xs font-semibold text-white" style="background:#dc2626">Xóa</button>
+                                                </form>
+                                            </div></td>
+                                        </tr>
+                                    <?php endforeach; endif; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    <?php else: ?>
+                    <?php
+                        $admobEnabledForView = $admobConfig['enabled'] === '1';
+                        $admobTestModeForView = $admobConfig['test_mode'] === '1';
+                        $admobConfiguredUnits = 0;
+                        foreach (['android', 'ios'] as $platform) {
+                            foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+                                if ($admobConfig[$platform . '_' . $format . '_id'] !== '') $admobConfiguredUnits++;
+                            }
+                        }
+                        $admobInputClass = 'mt-1 block w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-100';
+                    ?>
+                    <div class="mx-auto max-w-6xl space-y-6">
+                        <section class="overflow-hidden rounded-2xl border border-pink-100 bg-white shadow-sm">
+                            <div class="bg-gradient-to-r from-rose-50 to-pink-50 px-5 py-6 md:px-7">
+                                <div class="flex items-start gap-4">
+                                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-pink-500 text-white shadow-sm"><i class="fa-solid fa-rectangle-ad text-lg"></i></span>
+                                    <div>
+                                        <h2 class="text-lg font-bold text-gray-900">Cấu hình quảng cáo Google AdMob</h2>
+                                        <p class="mt-1 max-w-3xl text-sm leading-6 text-gray-600">Quản lý App ID và Ad Unit ID cho Android/iOS. Không nhập mật khẩu Google, API key hay thông tin thanh toán vào đây.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="grid gap-4 border-t border-gray-100 p-5 md:grid-cols-3 md:px-7">
+                                <div class="rounded-xl bg-gray-50 p-4">
+                                    <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Trạng thái</p>
+                                    <p class="mt-2 flex items-center gap-2 text-sm font-bold <?= $admobEnabledForView ? 'text-emerald-700' : 'text-gray-700' ?>">
+                                        <span class="h-2.5 w-2.5 rounded-full <?= $admobEnabledForView ? 'bg-emerald-500' : 'bg-gray-400' ?>"></span>
+                                        <?= $admobEnabledForView ? 'Đang bật' : 'Đang tắt' ?>
+                                    </p>
+                                </div>
+                                <div class="rounded-xl bg-gray-50 p-4">
+                                    <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Chế độ phân phối</p>
+                                    <p class="mt-2 text-sm font-bold <?= $admobTestModeForView ? 'text-amber-700' : 'text-gray-900' ?>"><?= $admobTestModeForView ? 'Quảng cáo thử nghiệm' : 'Quảng cáo thật' ?></p>
+                                </div>
+                                <div class="rounded-xl bg-gray-50 p-4">
+                                    <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Ad Unit đã cấu hình</p>
+                                    <p class="mt-2 text-sm font-bold text-gray-900"><?= $admobConfiguredUnits ?> / 8 vị trí</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        <form method="POST" class="space-y-6">
+                            <input type="hidden" name="tab" value="ads">
+                            <input type="hidden" name="ads_section" value="config">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                            <input type="hidden" name="action" value="save_admob_config">
+
+                            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:p-7">
+                                <div class="mb-5">
+                                    <h3 class="font-bold text-gray-900">Thiết lập chung</h3>
+                                    <p class="mt-1 text-sm text-gray-500">Tắt quảng cáo toàn app mà không cần xóa các ID đã cấu hình.</p>
+                                </div>
+                                <div class="grid gap-5 md:grid-cols-3">
+                                    <label class="block text-sm font-semibold text-gray-700">Phân phối quảng cáo
+                                        <select name="admob_enabled" class="<?= $admobInputClass ?>">
+                                            <option value="0" <?= $admobConfig['enabled'] === '0' ? 'selected' : '' ?>>Tắt quảng cáo</option>
+                                            <option value="1" <?= $admobConfig['enabled'] === '1' ? 'selected' : '' ?>>Bật quảng cáo</option>
+                                        </select>
+                                    </label>
+                                    <label class="block text-sm font-semibold text-gray-700">Môi trường
+                                        <select name="admob_test_mode" class="<?= $admobInputClass ?>">
+                                            <option value="1" <?= $admobConfig['test_mode'] === '1' ? 'selected' : '' ?>>Thử nghiệm — dùng test ad unit</option>
+                                            <option value="0" <?= $admobConfig['test_mode'] === '0' ? 'selected' : '' ?>>Production — dùng ID thật</option>
+                                        </select>
+                                    </label>
+                                    <label class="block text-sm font-semibold text-gray-700">Coin thưởng khi xem video
+                                        <input type="number" min="1" max="100000" name="admob_rewarded_coins" value="<?= htmlspecialchars($admobConfig['rewarded_coins']) ?>" class="<?= $admobInputClass ?>">
+                                    </label>
+                                </div>
+                                <div class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+                                    Chỉ bật Production sau khi tài khoản AdMob được xác minh và đã thay toàn bộ test ID bằng ID thật. App ID phải được khai báo trong AndroidManifest.xml / iOS Info.plist và cần build lại ứng dụng.
+                                </div>
+                                <div class="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-900">
+                                    Để trả VPC thật: trong mỗi Rewarded Ad Unit trên AdMob, đặt Reward item là <strong>VPC</strong> và reward amount trùng với số coin ở trên; bật Server-side verification và đặt callback URL thành <code><?= htmlspecialchars(rtrim((string)($_SERVER['HTTP_HOST'] ?? ''), '/') . '/vamper_api/api/admob-reward-ssv.php') ?></code>. Chỉ chuyển sang Production sau khi callback đã được lưu trong AdMob.
+                                </div>
+                            </section>
+
+                            <?php foreach (['android' => 'Android', 'ios' => 'iOS'] as $platformKey => $platformLabel): ?>
+                            <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm md:p-7">
+                                <div class="mb-5 flex items-start justify-between gap-4">
+                                    <div>
+                                        <h3 class="font-bold text-gray-900"><?= $platformLabel ?></h3>
+                                        <p class="mt-1 text-sm text-gray-500">Đơn vị quảng cáo tương ứng trong tài khoản AdMob.</p>
+                                    </div>
+                                    <span class="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold text-pink-700">4 định dạng</span>
+                                </div>
+                                <label class="mb-5 block text-sm font-semibold text-gray-700">AdMob App ID
+                                    <input type="text" name="<?= $platformKey ?>_app_id" value="<?= htmlspecialchars($admobConfig[$platformKey . '_app_id']) ?>" placeholder="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY" autocomplete="off" class="<?= $admobInputClass ?>">
+                                </label>
+                                <div class="grid gap-4 sm:grid-cols-2">
+                                    <?php foreach (['banner' => 'Banner', 'native' => 'Native', 'interstitial' => 'Interstitial', 'rewarded' => 'Rewarded video'] as $formatKey => $formatLabel): ?>
+                                    <label class="block text-sm font-semibold text-gray-700"><?= $formatLabel ?> Ad Unit ID
+                                <input id="admob-<?= $platformKey ?>-<?= $formatKey ?>" type="text" name="<?= $platformKey ?>_<?= $formatKey ?>_id" value="<?= htmlspecialchars($admobConfig[$platformKey . '_' . $formatKey . '_id']) ?>" placeholder="ca-app-pub-XXXXXXXXXXXXXXXX/YYYYYYYYYY" autocomplete="off" class="<?= $admobInputClass ?>">
+                                    </label>
+                                    <?php endforeach; ?>
+                                </div>
+                            </section>
+                            <?php endforeach; ?>
+
+                            <div class="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+                                <p class="text-xs leading-5 text-gray-500">Các ID này là thông tin công khai của quảng cáo. Trang không lưu khóa bí mật hoặc thông tin thanh toán AdMob.</p>
+                                <button type="submit" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-sm transition" style="background:linear-gradient(90deg,#f43f5e,#ec4899);color:#fff;border:0;min-height:44px"><i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình AdMob</button>
+                            </div>
+                        </form>
+                    </div>
+                    <?php endif; ?>
+                    <?php else: ?>
+                        <div class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">Chỉ super admin được phép cấu hình AdMob.</div>
+                    <?php endif; ?>
+                <?php elseif ($tab === 'settings'): ?>
+                    <?php if ($adminRole === 'super_admin'): ?>
+                    <div class="mx-auto max-w-5xl space-y-6">
+                        <section class="overflow-hidden rounded-2xl border <?= $appMaintenanceEnabled ? 'border-amber-200' : 'border-gray-200' ?> bg-white shadow-sm">
+                            <div class="border-b border-gray-100 bg-gray-50/70 px-5 py-5 md:px-7">
+                                <div class="flex items-start gap-4">
+                                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl <?= $appMaintenanceEnabled ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700' ?>"><i class="fa-solid <?= $appMaintenanceEnabled ? 'fa-screwdriver-wrench' : 'fa-server' ?> text-lg"></i></span>
+                                    <div>
+                                        <h2 class="text-lg font-bold text-gray-900">Bảo trì ứng dụng</h2>
+                                        <p class="mt-1 text-sm leading-6 text-gray-600">Tạm khóa các thao tác trong app và hiển thị thông báo tiếng Anh trong khi bạn cập nhật ví hoặc bảo trì hệ thống.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="p-5 md:p-7">
+                                <div class="mb-6 flex items-center gap-3 rounded-xl <?= $appMaintenanceEnabled ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900' ?> px-4 py-3">
+                                    <i class="fa-solid <?= $appMaintenanceEnabled ? 'fa-triangle-exclamation' : 'fa-circle-check' ?>"></i>
+                                    <p class="text-sm font-semibold"><?= $appMaintenanceEnabled ? 'Đang bảo trì — người dùng sẽ thấy màn hình thông báo.' : 'Đang hoạt động — người dùng có thể sử dụng ứng dụng.' ?></p>
+                                </div>
+                                <form id="appMaintenanceForm" method="POST" class="space-y-5">
+                                    <input type="hidden" name="tab" value="settings">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                    <input type="hidden" name="action" value="save_app_maintenance">
+                                    <label class="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-gray-200 p-4 transition hover:border-amber-300">
+                                        <span>
+                                            <span class="block text-sm font-semibold text-gray-900">Chế độ bảo trì</span>
+                                            <span class="mt-1 block text-xs text-gray-500">Chỉ super admin có thể bật hoặc tắt. Gạt công tắc để lưu trạng thái ngay.</span>
+                                        </span>
+                                            <span class="relative inline-flex shrink-0 items-center">
+                                            <input type="hidden" name="maintenance_enabled" value="0">
+                                            <input id="maintenanceEnabledToggle" type="checkbox" name="maintenance_enabled" value="1" <?= $appMaintenanceEnabled ? 'checked' : '' ?> class="peer sr-only">
+                                            <span id="maintenanceToggleTrack" class="h-7 w-12 rounded-full transition peer-focus-visible:ring-4 peer-focus-visible:ring-emerald-100" style="background-color: <?= $appMaintenanceEnabled ? '#10b981' : '#d1d5db' ?>"></span>
+                                            <span id="maintenanceToggleThumb" class="absolute left-1 h-5 w-5 rounded-full bg-white shadow transition" style="transform: <?= $appMaintenanceEnabled ? 'translateX(1.25rem)' : 'translateX(0)' ?>"></span>
+                                        </span>
+                                    </label>
+                                    <label class="block text-sm font-semibold text-gray-700">Thông báo tiếng Anh cho người dùng
+                                        <textarea name="maintenance_message" maxlength="500" rows="3" class="mt-2 block w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-normal leading-6 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-100" placeholder="We are performing scheduled maintenance. Please try again soon."><?= htmlspecialchars($appMaintenanceMessage) ?></textarea>
+                                        <span class="mt-1 block text-xs font-normal text-gray-500">Tối đa 500 ký tự. Nếu để trống, app sẽ dùng thông báo bảo trì mặc định.</span>
+                                    </label>
+                                    <div class="flex flex-col gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                                        <p class="text-xs leading-5 text-gray-500">App kiểm tra trạng thái định kỳ và tự tải lại giao diện sau khi bảo trì kết thúc. Máy chủ cần tiếp tục chạy để gửi trạng thái.</p>
+                                        <button type="submit" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl <?= $appMaintenanceEnabled ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gray-900 hover:bg-black' ?> px-5 py-3 text-sm font-semibold text-white transition"><i class="fa-solid fa-floppy-disk"></i> Lưu cài đặt</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </section>
+                    </div>
+                    <?php endif; ?>
                 <?php elseif ($tab === 'ledger'): ?>
                     <div class="bg-white rounded-xl shadow-sm border overflow-x-auto">
                         <div class="p-5 border-b">
@@ -2416,6 +3411,137 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </tbody>
                         </table>
                     </div>
+                <?php elseif ($tab === 'devices'): ?>
+                    <section class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 mb-6">
+                        <div class="mb-4">
+                            <h2 class="font-bold text-lg text-gray-800">Giới hạn tài khoản theo thiết bị</h2>
+                            <p class="text-sm text-gray-500 mt-1">
+                                Mặc định đang tắt. ID được tạo riêng trong app; cài lại app hoặc xóa dữ liệu có thể tạo ID mới.
+                            </p>
+                        </div>
+                        <form method="POST" class="flex flex-wrap items-end gap-4">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                            <input type="hidden" name="tab" value="devices">
+                            <input type="hidden" name="action" value="save_device_policy">
+                            <label class="text-sm">
+                                <span class="block mb-1 font-medium">Áp dụng giới hạn</span>
+                                <select name="enforcement_enabled" class="border rounded-lg px-3 py-2">
+                                    <option value="0" <?= !$devicePolicy['enforcement_enabled'] ? 'selected' : '' ?>>Tắt, chỉ ghi nhận</option>
+                                    <option value="1" <?= $devicePolicy['enforcement_enabled'] ? 'selected' : '' ?>>Bật giới hạn đăng ký</option>
+                                </select>
+                            </label>
+                            <label class="text-sm">
+                                <span class="block mb-1 font-medium">Tài khoản tối đa trên một thiết bị</span>
+                                <input type="number" name="max_accounts" min="1" max="20" required
+                                       value="<?= (int)$devicePolicy['max_accounts'] ?>"
+                                       class="border rounded-lg px-3 py-2 w-32">
+                            </label>
+                            <button class="px-4 py-2 bg-gray-900 text-white rounded-lg">Lưu chính sách</button>
+                        </form>
+                        <p class="text-xs text-amber-700 mt-3">
+                            Khi bật, tài khoản mới tạo bằng email hoặc đăng nhập xã hội sẽ bị từ chối nếu vượt ngưỡng.
+                            Các tài khoản hiện có vẫn đăng nhập được bằng phiên bản app đã gửi ID thiết bị.
+                        </p>
+                    </section>
+
+                    <section class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                        <div class="p-5 border-b flex flex-wrap items-end justify-between gap-4">
+                            <div>
+                                <h2 class="font-bold text-lg text-gray-800">Thiết bị đã ghi nhận</h2>
+                                <p class="text-sm text-gray-500">
+                                    <?= $totalDevices === 0 ? 'Chưa có thiết bị.' : 'Tổng ' . number_format($totalDevices) . ' thiết bị · Trang ' . $devicePage . ' / ' . $totalDevicePages ?>
+                                </p>
+                            </div>
+                            <form method="GET" class="flex flex-wrap gap-2">
+                                <input type="hidden" name="tab" value="devices">
+                                <input type="text" name="device_search" value="<?= htmlspecialchars($deviceSearch) ?>"
+                                       placeholder="Tìm ID, tên hoặc email" class="border rounded-lg px-3 py-2 text-sm">
+                                <button class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm">Tìm</button>
+                                <?php if ($deviceSearch !== ''): ?>
+                                    <a href="admin.php?tab=devices" class="px-3 py-2 bg-gray-200 text-gray-700 rounded-lg text-sm">Xóa lọc</a>
+                                <?php endif; ?>
+                            </form>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left min-w-[900px]">
+                                <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+                                    <tr>
+                                        <th class="p-3">ID cài đặt</th>
+                                        <th class="p-3">Tài khoản</th>
+                                        <th class="p-3">Hoạt động gần nhất</th>
+                                        <th class="p-3">Trạng thái</th>
+                                        <th class="p-3">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y text-sm">
+                                <?php foreach ($deviceRows as $device): ?>
+                                    <tr>
+                                        <td class="p-3 font-mono text-xs"><?= htmlspecialchars($device['device_id']) ?></td>
+                                        <td class="p-3">
+                                            <span class="font-semibold"><?= (int)$device['account_count'] ?> tài khoản</span>
+                                            <div class="text-xs text-gray-500 max-w-md break-words">
+                                                <?= htmlspecialchars($device['accounts'] ?: 'Chưa liên kết tài khoản') ?>
+                                            </div>
+                                        </td>
+                                        <td class="p-3 text-xs text-gray-600">
+                                            <?= htmlspecialchars($device['last_seen_at']) ?>
+                                            <div class="text-gray-400">Đầu tiên: <?= htmlspecialchars($device['first_seen_at']) ?></div>
+                                        </td>
+                                        <td class="p-3">
+                                            <?php if ((int)$device['is_blocked'] === 1): ?>
+                                                <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-semibold">Đã khóa</span>
+                                                <div class="text-xs text-gray-500 mt-1"><?= htmlspecialchars($device['block_reason'] ?? '') ?></div>
+                                            <?php else: ?>
+                                                <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-semibold">Hoạt động</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="p-3">
+                                            <form method="POST" class="flex flex-wrap items-center gap-2"
+                                                  onsubmit="return confirm('Xác nhận <?= (int)$device['is_blocked'] === 1 ? 'mở khóa' : 'khóa' ?> thiết bị này?');">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                <input type="hidden" name="tab" value="devices">
+                                                <input type="hidden" name="action" value="set_device_status">
+                                                <input type="hidden" name="device_id" value="<?= htmlspecialchars($device['device_id']) ?>">
+                                                <input type="hidden" name="is_blocked" value="<?= (int)$device['is_blocked'] === 1 ? 0 : 1 ?>">
+                                                <?php if ((int)$device['is_blocked'] !== 1): ?>
+                                                    <input type="text" name="reason" required maxlength="500" placeholder="Lý do khóa"
+                                                           class="border rounded px-2 py-1 text-xs w-36">
+                                                <?php endif; ?>
+                                                <button class="px-3 py-1.5 rounded text-xs font-semibold text-white <?= (int)$device['is_blocked'] === 1 ? 'bg-green-600' : 'bg-red-600' ?>">
+                                                    <?= (int)$device['is_blocked'] === 1 ? 'Mở khóa' : 'Khóa thiết bị' ?>
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                <?php if (!$deviceRows): ?>
+                                    <tr><td colspan="5" class="p-6 text-center text-gray-500">Không tìm thấy thiết bị phù hợp.</td></tr>
+                                <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <?php if ($totalDevicePages > 1): ?>
+                            <div class="p-4 border-t flex justify-between items-center">
+                                <span class="text-sm text-gray-500">Trang <?= $devicePage ?> / <?= $totalDevicePages ?></span>
+                                <div class="flex gap-2">
+                                    <?php if ($devicePage > 1): ?>
+                                        <a href="admin.php?<?= htmlspecialchars(http_build_query([
+                                            'tab' => 'devices',
+                                            'device_search' => $deviceSearch,
+                                            'device_page' => $devicePage - 1,
+                                        ])) ?>" class="px-3 py-1.5 bg-gray-200 rounded text-sm">Trước</a>
+                                    <?php endif; ?>
+                                    <?php if ($devicePage < $totalDevicePages): ?>
+                                        <a href="admin.php?<?= htmlspecialchars(http_build_query([
+                                            'tab' => 'devices',
+                                            'device_search' => $deviceSearch,
+                                            'device_page' => $devicePage + 1,
+                                        ])) ?>" class="px-3 py-1.5 bg-gray-200 rounded text-sm">Sau</a>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                    </section>
                 <?php elseif ($tab === 'admins'): ?>
                     <div class="bg-white rounded-xl shadow-sm border overflow-x-auto">
                         <div class="p-5 border-b"><h2 class="font-bold text-lg">Quản trị viên và vai trò</h2><p class="text-sm text-gray-500">Mỗi vai trò chỉ được phép truy cập các khu vực cần thiết.</p></div>
@@ -2589,6 +3715,39 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             const modal = document.getElementById('editUserModal');
             modal.style.display = 'none';
             modal.classList.add('hidden');
+        }
+
+        const appMaintenanceForm = document.getElementById('appMaintenanceForm');
+        if (appMaintenanceForm) {
+            const maintenanceToggle = appMaintenanceForm.querySelector(
+                'input[type="checkbox"][name="maintenance_enabled"]'
+            );
+            if (maintenanceToggle) {
+                const maintenanceTrack = document.getElementById('maintenanceToggleTrack');
+                const maintenanceThumb = document.getElementById('maintenanceToggleThumb');
+                const syncMaintenanceToggle = () => {
+                    const enabled = maintenanceToggle.checked;
+                    if (maintenanceTrack) {
+                        maintenanceTrack.style.backgroundColor = enabled ? '#10b981' : '#d1d5db';
+                    }
+                    if (maintenanceThumb) {
+                        maintenanceThumb.style.transform = enabled ? 'translateX(1.25rem)' : 'translateX(0)';
+                    }
+                };
+
+                syncMaintenanceToggle();
+                maintenanceToggle.addEventListener('change', () => {
+                    syncMaintenanceToggle();
+                    if (maintenanceToggle.checked && !confirm(
+                        'Bật bảo trì sẽ tạm dừng thao tác trong app cho tất cả người dùng. Tiếp tục?'
+                    )) {
+                        maintenanceToggle.checked = false;
+                        syncMaintenanceToggle();
+                        return;
+                    }
+                    appMaintenanceForm.requestSubmit();
+                });
+            }
         }
     </script>
 <?php endif; ?>

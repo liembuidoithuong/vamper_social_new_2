@@ -1,6 +1,8 @@
 class ApiConstants {
   // Base URL cho Server PHP trên ổ D (Laragon) qua tên miền riêng vamper.xyz
-  static const String _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+  );
 
   static String get baseUrl {
     if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
@@ -13,6 +15,11 @@ class ApiConstants {
 
   // Endpoints - Sử dụng đuôi .php cho backend PHP thuần
   static String get test => '$baseUrl/test.php';
+  static String get serviceStatus => '$baseUrl/get-service-status.php';
+  static String get admobConfig => '$baseUrl/get-admob-config.php';
+  static String get createAdRewardSession =>
+      '$baseUrl/create-ad-reward-session.php';
+  static String get getAdRewardStatus => '$baseUrl/get-ad-reward-status.php';
   static String get register => '$baseUrl/register.php';
   // Auth & Social
   static String get login => '$baseUrl/login.php';
@@ -64,6 +71,10 @@ class ApiConstants {
       '$baseUrl/delete-open-crypto-order.php';
   static String get createCryptoOrder => '$baseUrl/create-crypto-order.php';
   static String get verifyCryptoPayment => '$baseUrl/verify-crypto-payment.php';
+  static String get createConfiguredCryptoOrder =>
+      '$baseUrl/create-configured-crypto-order.php';
+  static String get verifyConfiguredCryptoPayment =>
+      '$baseUrl/verify-configured-crypto-payment.php';
   static String get createSolanaOrder => '$baseUrl/create-solana-order.php';
   static String get verifySolanaPayment => '$baseUrl/verify-solana-payment.php';
   static String get createPayPalOrder => '$baseUrl/create-paypal-order.php';

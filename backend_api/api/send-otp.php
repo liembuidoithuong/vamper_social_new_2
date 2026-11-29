@@ -2,9 +2,11 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once '../libs/EmailSender.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
+enforceAppAvailability($db);
 
 // Get posted data
 $data = json_decode(file_get_contents("php://input"));

@@ -1,20 +1,34 @@
- import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'app.dart';
 import 'controllers/auth_controller.dart';
+import 'controllers/server_availability_controller.dart';
 
 void main() async {
   print('🚀 App is starting...');
   WidgetsFlutterBinding.ensureInitialized();
   print('✅ Flutter Binding Initialized');
-  
+
+  if (!kIsWeb) {
+    try {
+      await MobileAds.instance.initialize();
+      print('✅ Google Mobile Ads initialized');
+    } catch (e) {
+      print('ℹ️ Google Mobile Ads unavailable: $e');
+    }
+  }
+
   try {
+    Get.put(ServerAvailabilityController(), permanent: true);
+    print('✅ ServerAvailabilityController Injected');
     Get.put(AuthController());
     print('✅ AuthController Injected');
   } catch (e) {
     print('🚨 Controller Injection Error: $e');
   }
-  
+
   runApp(const VamperApp());
   print('🎬 runApp() called');
 }

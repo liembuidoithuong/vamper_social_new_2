@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
 import '../../core/constants/api_constants.dart';
@@ -37,12 +39,36 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
   String? _deletingCryptoOrderId;
   BuildContext? _openCryptoOrdersSheetContext;
   StateSetter? _openCryptoOrdersSheetStateSetter;
+  Map<String, dynamic>? _admobConfig;
+  bool _isLoadingAdConfig = true;
+  bool _isRewardAdBusy = false;
+  String? _rewardAdMessage;
+  bool _rewardMessageSuccess = false;
 
   bool get _canPurchase =>
       !_isLoadingPaymentSettings &&
       _paymentSettingsError == null &&
       _paymentMethods.isNotEmpty &&
       _selectedPaymentMethod != null;
+
+  bool get _hasActiveRewardedUnit {
+    final config = _admobConfig;
+    if (config == null || config['enabled'] != true) return false;
+    final platform = defaultTargetPlatform == TargetPlatform.iOS
+        ? 'ios'
+        : 'android';
+    final platformConfig = config['platforms'] is Map
+        ? (config['platforms'] as Map)[platform]
+        : null;
+    if (platformConfig is! Map) return false;
+    final unit = platformConfig['ad_units'] is Map
+        ? (platformConfig['ad_units'] as Map)['rewarded']?.toString() ?? ''
+        : '';
+    final status = platformConfig['ad_unit_enabled'] is Map
+        ? (platformConfig['ad_unit_enabled'] as Map)['rewarded'] == true
+        : unit.isNotEmpty;
+    return unit.isNotEmpty && status;
+  }
 
   Map<String, dynamic>? get _selectedMethod {
     for (final method in _paymentMethods) {
@@ -52,7 +78,24 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
   }
 
   bool get _isSelectedTestnet =>
+      _selectedMethod?['is_testnet'] == true ||
       (_selectedMethod?['network']?.toString() ?? '').contains('testnet');
+
+  Map<String, dynamic>? _findPaymentMethod(String paymentMethod) {
+    for (final method in _paymentMethods) {
+      if (method['id'] == paymentMethod) return method;
+    }
+    return null;
+  }
+
+  bool _isSolanaMethod(String paymentMethod, {String? assetType}) {
+    final selectedType = _findPaymentMethod(
+      paymentMethod,
+    )?['asset_type']?.toString();
+    return paymentMethod.startsWith('solana_') ||
+        assetType?.startsWith('solana_') == true ||
+        selectedType?.startsWith('solana_') == true;
+  }
 
   @override
   void initState() {
@@ -60,6 +103,196 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     _loadPaymentSettings();
     _loadMarketPrices();
     _loadOpenCryptoOrders();
+    _loadAdmobConfig();
+  }
+
+  Future<void> _loadAdmobConfig() async {
+    try {
+      final response = await Get.find<AuthController>().apiService.get(
+        ApiConstants.admobConfig,
+      );
+      final data = response.data is Map ? response.data['data'] : null;
+      if (response.data['success'] == true && data is Map && mounted) {
+        setState(() => _admobConfig = Map<String, dynamic>.from(data));
+      }
+    } catch (_) {
+      // Coin purchase remains available when the optional ads service is down.
+    } finally {
+      if (mounted) setState(() => _isLoadingAdConfig = false);
+    }
+  }
+
+  Future<void> _watchRewardedAd() async {
+    if (_isRewardAdBusy ||
+        kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS))
+      return;
+    final config = _admobConfig;
+    if (config == null || config['enabled'] != true || !_hasActiveRewardedUnit)
+      return;
+    setState(() {
+      _isRewardAdBusy = true;
+      _rewardAdMessage = null;
+    });
+    String? requestId;
+    String? nonce;
+    RewardedAd? loadedAd;
+    var rewardEarned = false;
+    try {
+      final testMode = config['test_mode'] == true;
+      final platform = defaultTargetPlatform == TargetPlatform.iOS
+          ? 'ios'
+          : 'android';
+      if (!testMode) {
+        final session = await Get.find<AuthController>().apiService.post(
+          ApiConstants.createAdRewardSession,
+          data: {'platform': platform},
+        );
+        if (session.data['success'] != true || session.data['data'] is! Map) {
+          throw StateError(
+            session.data['message']?.toString() ??
+                'Could not start the rewarded ad.',
+          );
+        }
+        final sessionData = Map<String, dynamic>.from(
+          session.data['data'] as Map,
+        );
+        requestId = sessionData['request_id']?.toString();
+        nonce = sessionData['custom_data']?.toString();
+        if (requestId == null || nonce == null)
+          throw StateError('The reward session is invalid.');
+      }
+
+      final platformConfig = config['platforms'] is Map
+          ? (config['platforms'] as Map)[platform]
+          : null;
+      final configuredUnit =
+          platformConfig is Map && platformConfig['ad_units'] is Map
+          ? (platformConfig['ad_units'] as Map)['rewarded']?.toString() ?? ''
+          : '';
+      final adUnitId = testMode
+          ? (platform == 'ios'
+                ? 'ca-app-pub-3940256099942544/1712485313'
+                : 'ca-app-pub-3940256099942544/5224354917')
+          : configuredUnit;
+      if (adUnitId.isEmpty)
+        throw StateError('Rewarded ads are not configured for this device.');
+
+      await RewardedAd.load(
+        adUnitId: adUnitId,
+        request: const AdRequest(),
+        rewardedAdLoadCallback: RewardedAdLoadCallback(
+          onAdLoaded: (ad) => loadedAd = ad,
+          onAdFailedToLoad: (error) {},
+        ),
+      );
+      // RewardedAd.load reports through callbacks; wait briefly for the result.
+      for (var i = 0; loadedAd == null && i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (loadedAd == null)
+        throw StateError(
+          'The video ad is not available right now. Please try again later.',
+        );
+      final ad = loadedAd!;
+      if (!testMode) {
+        await ad.setServerSideOptions(
+          ServerSideVerificationOptions(
+            userId: Get.find<AuthController>().currentUser.value?.id,
+            customData: nonce,
+          ),
+        );
+      }
+      ad.fullScreenContentCallback = FullScreenContentCallback<RewardedAd>(
+        onAdDismissedFullScreenContent: (closedAd) {
+          closedAd.dispose();
+          if (mounted && _isRewardAdBusy) {
+            setState(() {
+              _isRewardAdBusy = !testMode && rewardEarned;
+              _rewardAdMessage ??= testMode
+                  ? 'Test ad completed. Test ads do not add Vamper Coins.'
+                  : 'Ad finished. Waiting for the verified VPC reward…';
+              _rewardMessageSuccess = false;
+            });
+          }
+        },
+        onAdFailedToShowFullScreenContent: (closedAd, error) {
+          closedAd.dispose();
+          if (mounted)
+            setState(() {
+              _isRewardAdBusy = false;
+              _rewardAdMessage =
+                  'Unable to show the video ad. Please try again.';
+            });
+        },
+      );
+      await ad.show(
+        onUserEarnedReward: (_, reward) {
+          rewardEarned = true;
+          if (testMode) {
+            if (mounted)
+              setState(() {
+                _rewardAdMessage =
+                    'Test ad completed. Test ads do not add Vamper Coins.';
+                _rewardMessageSuccess = false;
+              });
+          } else if (requestId != null) {
+            _pollRewardStatus(
+              requestId!,
+              int.tryParse(config['rewarded_coins']?.toString() ?? '') ?? 0,
+            );
+          }
+        },
+      );
+    } catch (error) {
+      if (mounted)
+        setState(() {
+          _isRewardAdBusy = false;
+          _rewardAdMessage = error.toString().replaceFirst('Bad state: ', '');
+          _rewardMessageSuccess = false;
+        });
+      loadedAd?.dispose();
+    }
+  }
+
+  Future<void> _pollRewardStatus(String requestId, int expectedCoins) async {
+    for (var attempt = 0; attempt < 40 && mounted; attempt++) {
+      try {
+        final response = await Get.find<AuthController>().apiService.get(
+          ApiConstants.getAdRewardStatus,
+          params: {'request_id': requestId},
+        );
+        final data = response.data is Map ? response.data['data'] : null;
+        if (response.data['success'] == true &&
+            data is Map &&
+            data['status'] == 'credited') {
+          final auth = Get.find<AuthController>();
+          final user = auth.currentUser.value;
+          final balance = int.tryParse(data['balance']?.toString() ?? '');
+          if (user != null && balance != null)
+            await auth.updateCachedUser(user.copyWith(coins: balance));
+          if (mounted)
+            setState(() {
+              _isRewardAdBusy = false;
+              _rewardAdMessage =
+                  'You earned ${data['coins'] ?? expectedCoins} Vamper Coins!';
+              _rewardMessageSuccess = true;
+            });
+          return;
+        }
+      } catch (_) {
+        // The signed AdMob callback is retried by Google; continue polling.
+      }
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    if (mounted)
+      setState(() {
+        _isRewardAdBusy = false;
+        _rewardAdMessage =
+            'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.';
+        _rewardMessageSuccess = false;
+      });
   }
 
   Future<void> _loadOpenCryptoOrders({bool loadMore = false}) async {
@@ -117,7 +350,16 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             (method == 'polygon_usdc' && asset == 'USDC') ||
             (method == 'solana_sol' && asset == 'SOL') ||
             (method == 'solana_usdc' && asset == 'USDC') ||
-            (method == 'solana_usdt' && asset == 'USDT');
+            (method == 'solana_usdt' && asset == 'USDT') ||
+            (method?.startsWith('cfg_') == true &&
+                RegExp(r'^[A-Z0-9]{2,20}$').hasMatch(asset ?? '') &&
+                [
+                  'evm_native',
+                  'evm_token',
+                  'solana_native',
+                  'solana_spl',
+                ].contains(order['asset_type']) &&
+                int.tryParse(order['decimals']?.toString() ?? '') != null);
         if (!isValidMethod ||
             !['pending', 'expired', 'completed'].contains(status) ||
             order['checkout_id'] == null ||
@@ -267,9 +509,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     }
   }
 
-  Future<void> _showOpenCryptoOrdersSheet(
-    AuthController authController,
-  ) async {
+  Future<void> _showOpenCryptoOrdersSheet(AuthController authController) async {
     final selectedOrder = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
@@ -284,9 +524,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 height: MediaQuery.sizeOf(sheetBuilderContext).height * 0.78,
                 decoration: const BoxDecoration(
                   color: AppColors.background,
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(26),
-                  ),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
                 ),
                 child: Column(
                   children: [
@@ -353,7 +591,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     ),
                     const Divider(height: 1),
                     Expanded(
-                      child: _isLoadingOpenCryptoOrders &&
+                      child:
+                          _isLoadingOpenCryptoOrders &&
                               _openCryptoOrders.isEmpty
                           ? const Center(
                               child: CircularProgressIndicator(
@@ -427,8 +666,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                               '$_openCryptoOrdersMoreError',
                                               textAlign: TextAlign.center,
                                               style: const TextStyle(
-                                                color:
-                                                    AppColors.textSecondary,
+                                                color: AppColors.textSecondary,
                                                 fontSize: 12,
                                               ),
                                             ),
@@ -461,7 +699,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                     isDeleting:
                                         order['status'] != 'completed' &&
                                         _deletingCryptoOrderId ==
-                                        order['checkout_id']?.toString(),
+                                            order['checkout_id']?.toString(),
                                     onDelete: order['status'] == 'completed'
                                         ? () {}
                                         : () => _confirmAndDeleteCryptoOrder(
@@ -479,7 +717,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                   );
                                 },
                               ),
-                          ),
+                            ),
                     ),
                   ],
                 ),
@@ -555,10 +793,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             Text(
               'Your completed and open top-ups will appear here.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
           ],
         ),
@@ -625,9 +860,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: statusColor.withValues(alpha: 0.16),
-            ),
+            border: Border.all(color: statusColor.withValues(alpha: 0.16)),
           ),
           child: Row(
             children: [
@@ -688,7 +921,11 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     const SizedBox(width: 2),
                   ],
                   Text(
-                    completed ? 'Done' : expired ? 'Verify' : 'Resume',
+                    completed
+                        ? 'Done'
+                        : expired
+                        ? 'Verify'
+                        : 'Resume',
                     style: TextStyle(
                       color: expired
                           ? AppColors.error
@@ -830,6 +1067,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           final id = method['id']?.toString();
           final methodNetwork = method['network']?.toString();
           final asset = method['asset']?.toString();
+          final assetType = method['asset_type']?.toString();
           final isValidPolygon =
               id == 'polygon_usdc' &&
               asset == 'USDC' &&
@@ -843,7 +1081,28 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           final validSolanaNetwork =
               methodNetwork == 'Solana Mainnet' ||
               methodNetwork == 'Solana Devnet (testnet)';
-          if (!isValidPolygon && !(isValidSolana && validSolanaNetwork)) {
+          final chainId = int.tryParse(method['chain_id']?.toString() ?? '');
+          final decimals = int.tryParse(method['decimals']?.toString() ?? '');
+          final validConfiguredMethod =
+              id?.startsWith('cfg_') == true &&
+              RegExp(r'^[A-Z0-9]{2,20}$').hasMatch(asset ?? '') &&
+              [
+                'evm_native',
+                'evm_token',
+                'solana_native',
+                'solana_spl',
+              ].contains(assetType) &&
+              methodNetwork != null &&
+              methodNetwork.isNotEmpty &&
+              decimals != null &&
+              decimals >= 0 &&
+              decimals <= 18 &&
+              (assetType?.startsWith('evm_') == true
+                  ? chainId != null && chainId > 0
+                  : chainId == null);
+          if (!isValidPolygon &&
+              !(isValidSolana && validSolanaNetwork) &&
+              !validConfiguredMethod) {
             throw StateError(
               'The server returned an unsupported crypto payment method.',
             );
@@ -1033,10 +1292,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                         const SizedBox(height: 6),
                         const Text(
                           'Vamper Coins',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                          ),
+                          style: TextStyle(color: Colors.white70, fontSize: 13),
                         ),
                       ],
                     ),
@@ -1054,6 +1310,12 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               ),
             ),
             const SizedBox(height: 16),
+            if (_hasActiveRewardedUnit) ...[
+              _buildRewardedAdCard(),
+              const SizedBox(height: 22),
+            ] else if (_isLoadingAdConfig) ...[
+              const SizedBox(height: 2),
+            ],
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white,
@@ -1140,16 +1402,16 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 padding: const EdgeInsets.all(14),
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: (_isSelectedTestnet
-                          ? AppColors.error
-                          : AppColors.primary)
-                      .withValues(alpha: 0.07),
+                  color:
+                      (_isSelectedTestnet ? AppColors.error : AppColors.primary)
+                          .withValues(alpha: 0.07),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: (_isSelectedTestnet
-                            ? AppColors.error
-                            : AppColors.primary)
-                        .withValues(alpha: 0.14),
+                    color:
+                        (_isSelectedTestnet
+                                ? AppColors.error
+                                : AppColors.primary)
+                            .withValues(alpha: 0.14),
                   ),
                 ),
                 child: Row(
@@ -1464,10 +1726,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: (isPopular
-                                    ? AppColors.primary
-                                    : Colors.black)
-                                .withValues(alpha: isPopular ? 0.12 : 0.04),
+                            color:
+                                (isPopular ? AppColors.primary : Colors.black)
+                                    .withValues(alpha: isPopular ? 0.12 : 0.04),
                             blurRadius: 14,
                             offset: const Offset(0, 6),
                           ),
@@ -1598,6 +1859,131 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     );
   }
 
+  Widget _buildRewardedAdCard() {
+    final testMode = _admobConfig?['test_mode'] == true;
+    final coins =
+        int.tryParse(_admobConfig?['rewarded_coins']?.toString() ?? '') ?? 0;
+    final unsupported =
+        kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primary.withValues(alpha: .18)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: .06),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: AppColors.primary,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Watch a video, earn VPC',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      testMode
+                          ? 'Test ad · no VPC is credited'
+                          : '$coins Vamper Coins per completed ad',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const VpcCoinIcon(size: 30),
+            ],
+          ),
+          if (_rewardAdMessage != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _rewardAdMessage!,
+              style: TextStyle(
+                color: _rewardMessageSuccess
+                    ? const Color(0xFF16865A)
+                    : AppColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          if (unsupported) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Rewarded videos are available in the Android and iOS apps.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
+          ] else ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _isRewardAdBusy ? null : _watchRewardedAd,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.primary.withValues(
+                    alpha: .45,
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                ),
+                icon: _isRewardAdBusy
+                    ? const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.play_arrow_rounded),
+                label: Text(
+                  _isRewardAdBusy ? 'Loading / verifying ad…' : 'Watch video',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> _startCryptoCheckout(
     AuthController authController,
     int coins,
@@ -1616,10 +2002,18 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       final network = order['network']?.toString();
       final recipient = order['recipient_address']?.toString();
       final asset = (order['asset'] ?? order['currency'])?.toString();
+      final assetType = order['asset_type']?.toString();
       final tokenMint = (order['token_mint'] ?? order['token_contract'])
           ?.toString();
-      final isSolana = paymentMethod.startsWith('solana_');
+      final decimals =
+          int.tryParse(order['decimals']?.toString() ?? '') ??
+          (asset == 'SOL' ? 9 : 6);
+      final validDecimals = decimals >= 0 && decimals <= 18;
+      final amountDecimals = validDecimals ? decimals : 0;
+      final isSolana = _isSolanaMethod(paymentMethod, assetType: assetType);
+      final configuredMethod = _findPaymentMethod(paymentMethod);
       final isTestnet =
+          order['is_testnet'] == true ||
           network?.contains('testnet') == true ||
           network == 'Polygon PoS Amoy (testnet)';
       final chainId = int.tryParse(order['chain_id']?.toString() ?? '');
@@ -1646,11 +2040,38 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               network == 'Solana Devnet (testnet)') &&
           (tokenMint == null ||
               RegExp(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$').hasMatch(tokenMint));
+      final isConfiguredMethod = paymentMethod.startsWith('cfg_');
+      final validConfiguredMethod =
+          isConfiguredMethod &&
+          configuredMethod != null &&
+          order['method_id'] == paymentMethod &&
+          assetType == configuredMethod['asset_type'] &&
+          asset == configuredMethod['asset'] &&
+          RegExp(r'^[A-Z0-9]{2,20}$').hasMatch(asset ?? '') &&
+          network == configuredMethod['network'] &&
+          isTestnet == (configuredMethod['is_testnet'] == true) &&
+          validDecimals &&
+          (assetType?.startsWith('evm_') == true
+              ? chainId != null &&
+                    chainId > 0 &&
+                    chainId ==
+                        int.tryParse(
+                          configuredMethod['chain_id']?.toString() ?? '',
+                        )
+              : chainId == null) &&
+          (assetType == 'evm_token' || assetType == 'solana_spl'
+              ? tokenMint != null &&
+                    (assetType == 'evm_token'
+                        ? RegExp(r'^0x[a-fA-F0-9]{40}$').hasMatch(tokenMint)
+                        : RegExp(
+                            r'^[1-9A-HJ-NP-Za-km-z]{32,44}$',
+                          ).hasMatch(tokenMint))
+              : tokenMint == null);
+      final amountPattern = amountDecimals == 0
+          ? RegExp(r'^\d+$')
+          : RegExp('^\\d+\\.\\d{1,$amountDecimals}\$');
       final validAmount =
-          amount != null &&
-          RegExp(
-            asset == 'SOL' ? r'^\d+\.\d{9}$' : r'^\d+\.\d{1,6}$',
-          ).hasMatch(amount);
+          validDecimals && amount != null && amountPattern.hasMatch(amount);
       final validRecipient =
           recipient != null &&
           (isSolana
@@ -1661,9 +2082,13 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           network == null ||
           asset == null ||
           !validRecipient ||
-          !(isPolygonMainnet || isPolygonAmoy || validSolanaMethod) ||
+          !(isPolygonMainnet ||
+              isPolygonAmoy ||
+              validSolanaMethod ||
+              validConfiguredMethod) ||
           (paymentMethod == 'solana_sol' && tokenMint != null) ||
-          (paymentMethod != 'solana_sol' && isSolana && tokenMint == null)) {
+          (['solana_usdc', 'solana_usdt'].contains(paymentMethod) &&
+              tokenMint == null)) {
         throw StateError('The server returned invalid crypto payment details.');
       }
 
@@ -1685,6 +2110,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         expiresInMinutes: expiresInMinutes,
         isTestnet: isTestnet,
         recipient: recipient,
+        assetType: assetType,
       );
     } catch (error) {
       if (mounted) {
@@ -1713,9 +2139,17 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     final network = order['network']?.toString();
     final recipient = order['recipient_address']?.toString();
     final tokenMint = order['token_mint']?.toString();
+    final assetType = order['asset_type']?.toString();
     final coins = int.tryParse(order['coins']?.toString() ?? '');
     final chainId = int.tryParse(order['chain_id']?.toString() ?? '');
-    final isSolana = paymentMethod?.startsWith('solana_') == true;
+    final decimals =
+        int.tryParse(order['decimals']?.toString() ?? '') ??
+        (asset == 'SOL' ? 9 : 6);
+    final validDecimals = decimals >= 0 && decimals <= 18;
+    final amountDecimals = validDecimals ? decimals : 0;
+    final isSolana =
+        paymentMethod?.startsWith('solana_') == true ||
+        assetType?.startsWith('solana_') == true;
     final orderMarkedExpired = order['is_expired'] == true;
     final isPolygonMainnet =
         paymentMethod == 'polygon_usdc' &&
@@ -1736,17 +2170,37 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         ((paymentMethod == 'solana_sol' && asset == 'SOL') ||
             (paymentMethod == 'solana_usdc' && asset == 'USDC') ||
             (paymentMethod == 'solana_usdt' && asset == 'USDT')) &&
-        (network == 'Solana Mainnet' ||
-            network == 'Solana Devnet (testnet)') &&
+        (network == 'Solana Mainnet' || network == 'Solana Devnet (testnet)') &&
         (asset == 'SOL'
             ? tokenMint == null || tokenMint.isEmpty
             : tokenMint != null &&
-                RegExp(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$').hasMatch(tokenMint));
+                  RegExp(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$').hasMatch(tokenMint));
+    final validConfiguredMethod =
+        paymentMethod?.startsWith('cfg_') == true &&
+        RegExp(r'^[A-Z0-9]{2,20}$').hasMatch(asset ?? '') &&
+        [
+          'evm_native',
+          'evm_token',
+          'solana_native',
+          'solana_spl',
+        ].contains(assetType) &&
+        validDecimals &&
+        (assetType?.startsWith('evm_') == true
+            ? chainId != null && chainId > 0
+            : chainId == null) &&
+        (assetType == 'evm_token' || assetType == 'solana_spl'
+            ? tokenMint != null &&
+                  (assetType == 'evm_token'
+                      ? RegExp(r'^0x[a-fA-F0-9]{40}$').hasMatch(tokenMint)
+                      : RegExp(
+                          r'^[1-9A-HJ-NP-Za-km-z]{32,44}$',
+                        ).hasMatch(tokenMint))
+            : tokenMint == null);
+    final amountPattern = amountDecimals == 0
+        ? RegExp(r'^\d+$')
+        : RegExp('^\\d+\\.\\d{1,$amountDecimals}\$');
     final validAmount =
-        amount != null &&
-        RegExp(asset == 'SOL' ? r'^\d+\.\d{9}$' : r'^\d+\.\d{1,6}$').hasMatch(
-          amount,
-        );
+        validDecimals && amount != null && amountPattern.hasMatch(amount);
     final validRecipient =
         recipient != null &&
         (isSolana
@@ -1755,9 +2209,14 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
 
     if (checkoutId == null ||
         coins == null ||
+        asset == null ||
+        network == null ||
         !validAmount ||
         !validRecipient ||
-        !(isPolygonMainnet || isPolygonAmoy || isValidSolana)) {
+        !(isPolygonMainnet ||
+            isPolygonAmoy ||
+            isValidSolana ||
+            validConfiguredMethod)) {
       Get.snackbar(
         'Unable to reopen checkout',
         'The saved checkout details are invalid. Do not send funds to this order.',
@@ -1787,12 +2246,14 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       paymentMethod: paymentMethod!,
       expiresInMinutes: expiresInMinutes,
       isTestnet:
+          order['is_testnet'] == true ||
           network!.contains('testnet') ||
           network == 'Polygon PoS Amoy (testnet)',
       isExpired: isExpired,
       expiresAtEpoch: expiresAtEpoch,
       isResumed: true,
       recipient: recipient,
+      assetType: assetType,
     );
   }
 
@@ -1820,8 +2281,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     bool isResumed = false,
     String? tokenMint,
     String? solPriceUsd,
+    String? assetType,
   }) {
-    final isSolana = paymentMethod.startsWith('solana_');
+    final isSolana = _isSolanaMethod(paymentMethod, assetType: assetType);
     final transactionHashController = TextEditingController();
     Timer? expiryTimer;
     var isVerifying = false;
@@ -1841,13 +2303,13 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               !orderHasExpired) {
             expiryTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
               final secondsRemaining =
-                  expiresAtEpoch - DateTime.now().millisecondsSinceEpoch ~/ 1000;
+                  expiresAtEpoch -
+                  DateTime.now().millisecondsSinceEpoch ~/ 1000;
               final nextMinutes = secondsRemaining <= 0
                   ? 0
                   : (secondsRemaining + 59) ~/ 60;
               if (dialogContext.mounted &&
-                  (secondsRemaining <= 0 ||
-                      nextMinutes != remainingMinutes)) {
+                  (secondsRemaining <= 0 || nextMinutes != remainingMinutes)) {
                 setDialogState(() {
                   remainingMinutes = nextMinutes;
                   orderHasExpired = secondsRemaining <= 0;
@@ -2177,16 +2639,18 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: (isOrderExpired || isTestnet
-                              ? AppColors.error
-                              : AppColors.accent)
-                          .withValues(alpha: 0.12),
+                      color:
+                          (isOrderExpired || isTestnet
+                                  ? AppColors.error
+                                  : AppColors.accent)
+                              .withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: (isOrderExpired || isTestnet
-                                ? AppColors.error
-                                : AppColors.accent)
-                            .withValues(alpha: 0.2),
+                        color:
+                            (isOrderExpired || isTestnet
+                                    ? AppColors.error
+                                    : AppColors.accent)
+                                .withValues(alpha: 0.2),
                       ),
                     ),
                     child: Row(
@@ -2401,6 +2865,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 checkoutId,
                                 transactionHash,
                                 isSolana: isSolana,
+                                isConfiguredCrypto: paymentMethod.startsWith(
+                                  'cfg_',
+                                ),
                               );
                             } catch (error) {
                               if (!_isRetryableCryptoVerificationError(error) ||
@@ -2464,8 +2931,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                             });
                           } else if (status == 'pending' ||
                               status == 'confirming') {
-                            final confirmations =
-                                result['confirmations']?.toString();
+                            final confirmations = result['confirmations']
+                                ?.toString();
                             final requiredConfirmations =
                                 result['required_confirmations']?.toString();
                             setDialogState(() {
@@ -2499,9 +2966,10 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           if (dialogContext.mounted) {
                             setDialogState(() {
                               verificationMessageIsError = true;
-                              final message = error
-                                  .toString()
-                                  .replaceFirst('Bad state: ', '');
+                              final message = error.toString().replaceFirst(
+                                'Bad state: ',
+                                '',
+                              );
                               verificationMessage =
                                   '$message\nIf you retry, use the same signature; do not send the payment again.';
                             });
@@ -2540,9 +3008,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           const SizedBox(width: 7),
                           Text(
                             paymentCompleted ? 'Done' : 'Verify payment',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),

@@ -1118,11 +1118,13 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 'android_native_id' => trim((string)($_POST['android_native_id'] ?? '')),
                 'android_interstitial_id' => trim((string)($_POST['android_interstitial_id'] ?? '')),
                 'android_rewarded_id' => trim((string)($_POST['android_rewarded_id'] ?? '')),
+                'android_app_open_id' => trim((string)($_POST['android_app_open_id'] ?? '')),
                 'ios_app_id' => trim((string)($_POST['ios_app_id'] ?? '')),
                 'ios_banner_id' => trim((string)($_POST['ios_banner_id'] ?? '')),
                 'ios_native_id' => trim((string)($_POST['ios_native_id'] ?? '')),
                 'ios_interstitial_id' => trim((string)($_POST['ios_interstitial_id'] ?? '')),
                 'ios_rewarded_id' => trim((string)($_POST['ios_rewarded_id'] ?? '')),
+                'ios_app_open_id' => trim((string)($_POST['ios_app_open_id'] ?? '')),
             ];
 
             $invalidAdmobValue = !in_array($admobEnabled, ['0', '1'], true)
@@ -1142,7 +1144,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
             foreach (['android', 'ios'] as $platform) {
                 $hasAdUnit = false;
-                foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+                foreach (['banner', 'native', 'interstitial', 'rewarded', 'app_open'] as $format) {
                     $hasAdUnit = $hasAdUnit || $admobFields[$platform . '_' . $format . '_id'] !== '';
                 }
                 if ($hasAdUnit && $admobFields[$platform . '_app_id'] === '') {
@@ -1179,7 +1181,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         $values['admob_' . $key] = $value;
                     }
                     foreach (['android', 'ios'] as $platform) {
-                        foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+                        foreach (['banner', 'native', 'interstitial', 'rewarded', 'app_open'] as $format) {
                             $unitValue = $admobFields[$platform . '_' . $format . '_id'];
                             $unitIdKey = 'admob_' . $platform . '_' . $format . '_id';
                             $enabledKey = 'admob_' . $platform . '_' . $format . '_enabled';
@@ -1225,7 +1227,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $format = trim((string)($_POST['format'] ?? ''));
             $enabled = (string)($_POST['enabled'] ?? '');
             if (!in_array($platform, ['android', 'ios'], true)
-                || !in_array($format, ['banner', 'native', 'interstitial', 'rewarded'], true)
+                || !in_array($format, ['banner', 'native', 'interstitial', 'rewarded', 'app_open'], true)
                 || !in_array($enabled, ['0', '1'], true)) {
                 $error = 'Thông tin đơn vị quảng cáo không hợp lệ.';
             } else {
@@ -1249,7 +1251,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $platform = trim((string)($_POST['platform'] ?? ''));
             $format = trim((string)($_POST['format'] ?? ''));
             if (!in_array($platform, ['android', 'ios'], true)
-                || !in_array($format, ['banner', 'native', 'interstitial', 'rewarded'], true)) {
+                || !in_array($format, ['banner', 'native', 'interstitial', 'rewarded', 'app_open'], true)) {
                 $error = 'Thông tin đơn vị quảng cáo không hợp lệ.';
             } else {
                 $key = 'admob_' . $platform . '_' . $format;
@@ -1556,11 +1558,13 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'android_native_id' => '',
         'android_interstitial_id' => '',
         'android_rewarded_id' => '',
+        'android_app_open_id' => '',
         'ios_app_id' => '',
         'ios_banner_id' => '',
         'ios_native_id' => '',
         'ios_interstitial_id' => '',
         'ios_rewarded_id' => '',
+        'ios_app_open_id' => '',
     ];
     foreach (array_keys($admobConfig) as $admobKey) {
         if (in_array($admobKey, ['enabled', 'test_mode', 'rewarded_coins'], true)) continue;
@@ -3117,7 +3121,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?php if ($adsSection === 'units'): ?>
                         <?php
                             $admobListRows = [];
-                            $admobListFormats = ['banner' => 'Banner', 'native' => 'Native', 'interstitial' => 'Interstitial', 'rewarded' => 'Rewarded video'];
+                            $admobListFormats = ['banner' => 'Banner', 'native' => 'Native', 'interstitial' => 'Interstitial', 'rewarded' => 'Rewarded video', 'app_open' => 'App Open'];
                             foreach (['android' => 'Android', 'ios' => 'iOS'] as $platformKey => $platformName) {
                                 foreach ($admobListFormats as $formatKey => $formatName) {
                                     $unitId = trim((string)$admobConfig[$platformKey . '_' . $formatKey . '_id']);
@@ -3184,7 +3188,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         $admobTestModeForView = $admobConfig['test_mode'] === '1';
                         $admobConfiguredUnits = 0;
                         foreach (['android', 'ios'] as $platform) {
-                            foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+                            foreach (['banner', 'native', 'interstitial', 'rewarded', 'app_open'] as $format) {
                                 if ($admobConfig[$platform . '_' . $format . '_id'] !== '') $admobConfiguredUnits++;
                             }
                         }
@@ -3215,7 +3219,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 </div>
                                 <div class="rounded-xl bg-gray-50 p-4">
                                     <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Ad Unit đã cấu hình</p>
-                                    <p class="mt-2 text-sm font-bold text-gray-900"><?= $admobConfiguredUnits ?> / 8 vị trí</p>
+                                    <p class="mt-2 text-sm font-bold text-gray-900"><?= $admobConfiguredUnits ?> / 10 vị trí</p>
                                 </div>
                             </div>
                         </section>
@@ -3254,6 +3258,9 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <div class="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-900">
                                     Để trả VPC thật: trong mỗi Rewarded Ad Unit trên AdMob, đặt Reward item là <strong>VPC</strong> và reward amount trùng với số coin ở trên; bật Server-side verification và đặt callback URL thành <code><?= htmlspecialchars(rtrim((string)($_SERVER['HTTP_HOST'] ?? ''), '/') . '/vamper_api/api/admob-reward-ssv.php') ?></code>. Chỉ chuyển sang Production sau khi callback đã được lưu trong AdMob.
                                 </div>
+                                <div class="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-900">
+                                    <strong>App Open:</strong> chỉ hiển thị trên Android/iOS cho người dùng thường còn phiên đăng nhập. Khi mở app, quảng cáo xuất hiện trên màn hình chờ; đóng quảng cáo hoặc khi quảng cáo không tải được thì app tiếp tục vào trang chính. Người chưa đăng nhập và quản trị viên sẽ bỏ qua quảng cáo này.
+                                </div>
                             </section>
 
                             <?php foreach (['android' => 'Android', 'ios' => 'iOS'] as $platformKey => $platformLabel): ?>
@@ -3263,13 +3270,13 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                         <h3 class="font-bold text-gray-900"><?= $platformLabel ?></h3>
                                         <p class="mt-1 text-sm text-gray-500">Đơn vị quảng cáo tương ứng trong tài khoản AdMob.</p>
                                     </div>
-                                    <span class="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold text-pink-700">4 định dạng</span>
+                                    <span class="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold text-pink-700">5 định dạng</span>
                                 </div>
                                 <label class="mb-5 block text-sm font-semibold text-gray-700">AdMob App ID
                                     <input type="text" name="<?= $platformKey ?>_app_id" value="<?= htmlspecialchars($admobConfig[$platformKey . '_app_id']) ?>" placeholder="ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY" autocomplete="off" class="<?= $admobInputClass ?>">
                                 </label>
                                 <div class="grid gap-4 sm:grid-cols-2">
-                                    <?php foreach (['banner' => 'Banner', 'native' => 'Native', 'interstitial' => 'Interstitial', 'rewarded' => 'Rewarded video'] as $formatKey => $formatLabel): ?>
+                                    <?php foreach (['banner' => 'Banner', 'native' => 'Native', 'interstitial' => 'Interstitial', 'rewarded' => 'Rewarded video', 'app_open' => 'App Open'] as $formatKey => $formatLabel): ?>
                                     <label class="block text-sm font-semibold text-gray-700"><?= $formatLabel ?> Ad Unit ID
                                 <input id="admob-<?= $platformKey ?>-<?= $formatKey ?>" type="text" name="<?= $platformKey ?>_<?= $formatKey ?>_id" value="<?= htmlspecialchars($admobConfig[$platformKey . '_' . $formatKey . '_id']) ?>" placeholder="ca-app-pub-XXXXXXXXXXXXXXXX/YYYYYYYYYY" autocomplete="off" class="<?= $admobInputClass ?>">
                                     </label>

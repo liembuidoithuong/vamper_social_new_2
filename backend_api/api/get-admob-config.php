@@ -17,7 +17,7 @@ try {
     foreach (['android', 'ios'] as $platform) {
         $adUnits = [];
         $adUnitEnabled = [];
-        foreach (['banner', 'native', 'interstitial', 'rewarded'] as $format) {
+        foreach (['banner', 'native', 'interstitial', 'rewarded', 'app_open'] as $format) {
             $adUnits[$format] = $readSetting('admob_' . $platform . '_' . $format . '_id');
             $adUnitEnabled[$format] = $readSetting(
                 'admob_' . $platform . '_' . $format . '_enabled',

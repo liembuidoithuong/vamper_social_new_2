@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'app.dart';
 import 'controllers/auth_controller.dart';
+import 'controllers/app_open_ads_controller.dart';
 import 'controllers/server_availability_controller.dart';
 
 void main() async {
@@ -25,6 +26,8 @@ void main() async {
     print('✅ ServerAvailabilityController Injected');
     Get.put(AuthController());
     print('✅ AuthController Injected');
+    Get.put(AppOpenAdsController(), permanent: true);
+    print('✅ AppOpenAdsController Injected');
   } catch (e) {
     print('🚨 Controller Injection Error: $e');
   }

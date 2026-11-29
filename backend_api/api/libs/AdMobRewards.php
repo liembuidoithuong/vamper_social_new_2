@@ -12,12 +12,20 @@ function ensureAdMobRewardSchema(PDO $db): void
         reward_coins INT NOT NULL,
         status ENUM('pending','credited','expired') NOT NULL DEFAULT 'pending',
         transaction_id VARCHAR(160) NULL UNIQUE,
+        timezone_id VARCHAR(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh',
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         expires_at DATETIME NOT NULL,
         credited_at DATETIME NULL,
         INDEX idx_admob_reward_user (user_id, created_at),
         INDEX idx_admob_reward_expiry (status, expires_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    // Upgrade installations created before per-account-local day limits.
+    $columns = $db->query('SHOW COLUMNS FROM admob_reward_requests')->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('timezone_id', $columns, true)) {
+        $db->exec("ALTER TABLE admob_reward_requests
+            ADD COLUMN timezone_id VARCHAR(64) NOT NULL DEFAULT 'Asia/Ho_Chi_Minh'");
+    }
 }
 
 function adMobRewardConfig(PDO $db): array
@@ -29,11 +37,50 @@ function adMobRewardConfig(PDO $db): array
         'enabled' => $read('admob_enabled', '0') === '1',
         'test_mode' => $read('admob_test_mode', '1') === '1',
         'coins' => max(1, min(100000, (int)$read('admob_rewarded_coins', '10'))),
+        'daily_limit' => max(0, min(1000, (int)$read('admob_rewarded_daily_limit', '10'))),
         'android_unit' => $androidUnit,
         'ios_unit' => $iosUnit,
         'android_rewarded_enabled' => $read('admob_android_rewarded_enabled', $androidUnit !== '' ? '1' : '0') === '1',
         'ios_rewarded_enabled' => $read('admob_ios_rewarded_enabled', $iosUnit !== '' ? '1' : '0') === '1',
     ];
+}
+
+function admobRewardTimezone(string $timezoneId): DateTimeZone
+{
+    static $validZones = null;
+    $validZones ??= array_fill_keys(DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true);
+    $validZones['UTC'] = true;
+    if (!isset($validZones[$timezoneId])) return new DateTimeZone('Asia/Ho_Chi_Minh');
+    return new DateTimeZone($timezoneId);
+}
+
+function admobRewardDailyRangeUtc(?string $timezoneId = null, ?int $referenceEpoch = null): array
+{
+    $localZone = admobRewardTimezone($timezoneId ?? 'Asia/Ho_Chi_Minh');
+    $utcZone = new DateTimeZone('UTC');
+    $localNow = $referenceEpoch === null
+        ? new DateTimeImmutable('now', $localZone)
+        : (new DateTimeImmutable('@' . $referenceEpoch))->setTimezone($localZone);
+    $startLocal = $localNow->setTime(0, 0, 0);
+    $endLocal = $startLocal->modify('+1 day');
+    return [
+        $startLocal->setTimezone($utcZone)->format('Y-m-d H:i:s'),
+        $endLocal->setTimezone($utcZone)->format('Y-m-d H:i:s'),
+    ];
+}
+
+function admobRewardedViewsToday(PDO $db, int $userId, ?string $timezoneId = null, ?int $referenceEpoch = null): int
+{
+    [$startUtc, $endUtc] = admobRewardDailyRangeUtc($timezoneId, $referenceEpoch);
+    $query = $db->prepare("SELECT COUNT(*) FROM admob_reward_requests
+        WHERE user_id = :user_id AND status = 'credited'
+        AND credited_at >= :start_utc AND credited_at < :end_utc");
+    $query->execute([
+        ':user_id' => $userId,
+        ':start_utc' => $startUtc,
+        ':end_utc' => $endUtc,
+    ]);
+    return (int)$query->fetchColumn();
 }
 
 function admobVerifierKey(PDO $db, int $keyId): ?string

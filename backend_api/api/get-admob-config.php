@@ -37,6 +37,7 @@ try {
             'enabled' => $readSetting('admob_enabled', '0') === '1',
             'test_mode' => $readSetting('admob_test_mode', '1') === '1',
             'rewarded_coins' => max(1, (int)$readSetting('admob_rewarded_coins', '10')),
+            'rewarded_daily_limit' => max(0, min(1000, (int)$readSetting('admob_rewarded_daily_limit', '10'))),
             'platforms' => $platforms,
         ],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

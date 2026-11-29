@@ -20,6 +20,7 @@ class ApiConstants {
   static String get createAdRewardSession =>
       '$baseUrl/create-ad-reward-session.php';
   static String get getAdRewardStatus => '$baseUrl/get-ad-reward-status.php';
+  static String get getAdRewardLimit => '$baseUrl/get-ad-reward-limit.php';
   static String get register => '$baseUrl/register.php';
   // Auth & Social
   static String get login => '$baseUrl/login.php';

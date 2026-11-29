@@ -1112,6 +1112,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $admobEnabled = $_POST['admob_enabled'] ?? '';
             $admobTestMode = $_POST['admob_test_mode'] ?? '';
             $rewardedCoins = filter_var($_POST['admob_rewarded_coins'] ?? null, FILTER_VALIDATE_INT);
+            $rewardedDailyLimit = filter_var($_POST['admob_rewarded_daily_limit'] ?? null, FILTER_VALIDATE_INT);
             $admobFields = [
                 'android_app_id' => trim((string)($_POST['android_app_id'] ?? '')),
                 'android_banner_id' => trim((string)($_POST['android_banner_id'] ?? '')),
@@ -1131,7 +1132,10 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 || !in_array($admobTestMode, ['0', '1'], true)
                 || $rewardedCoins === false
                 || $rewardedCoins < 1
-                || $rewardedCoins > 100000;
+                || $rewardedCoins > 100000
+                || $rewardedDailyLimit === false
+                || $rewardedDailyLimit < 0
+                || $rewardedDailyLimit > 1000;
             foreach ($admobFields as $key => $value) {
                 $isAppId = str_ends_with($key, '_app_id');
                 $pattern = $isAppId
@@ -1176,6 +1180,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         'admob_enabled' => $admobEnabled,
                         'admob_test_mode' => $admobTestMode,
                         'admob_rewarded_coins' => (string)$rewardedCoins,
+                        'admob_rewarded_daily_limit' => (string)$rewardedDailyLimit,
                     ];
                     foreach ($admobFields as $key => $value) {
                         $values['admob_' . $key] = $value;
@@ -1553,6 +1558,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'enabled' => adminSettingValue($db, 'admob_enabled', '0') ?? '0',
         'test_mode' => adminSettingValue($db, 'admob_test_mode', '1') ?? '1',
         'rewarded_coins' => adminSettingValue($db, 'admob_rewarded_coins', '10') ?? '10',
+        'rewarded_daily_limit' => adminSettingValue($db, 'admob_rewarded_daily_limit', '10') ?? '10',
         'android_app_id' => '',
         'android_banner_id' => '',
         'android_native_id' => '',
@@ -1567,7 +1573,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'ios_app_open_id' => '',
     ];
     foreach (array_keys($admobConfig) as $admobKey) {
-        if (in_array($admobKey, ['enabled', 'test_mode', 'rewarded_coins'], true)) continue;
+        if (in_array($admobKey, ['enabled', 'test_mode', 'rewarded_coins', 'rewarded_daily_limit'], true)) continue;
         $admobConfig[$admobKey] = adminSettingValue($db, 'admob_' . $admobKey, '') ?? '';
     }
     if ($_SERVER['REQUEST_METHOD'] === 'POST'
@@ -1578,6 +1584,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 'enabled' => 'admob_enabled',
                 'test_mode' => 'admob_test_mode',
                 'rewarded_coins' => 'admob_rewarded_coins',
+                'rewarded_daily_limit' => 'admob_rewarded_daily_limit',
                 default => $admobKey,
             };
             if (isset($_POST[$postKey]) && is_string($_POST[$postKey])) {
@@ -3235,7 +3242,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <h3 class="font-bold text-gray-900">Thiết lập chung</h3>
                                     <p class="mt-1 text-sm text-gray-500">Tắt quảng cáo toàn app mà không cần xóa các ID đã cấu hình.</p>
                                 </div>
-                                <div class="grid gap-5 md:grid-cols-3">
+                                <div class="grid gap-5 md:grid-cols-4">
                                     <label class="block text-sm font-semibold text-gray-700">Phân phối quảng cáo
                                         <select name="admob_enabled" class="<?= $admobInputClass ?>">
                                             <option value="0" <?= $admobConfig['enabled'] === '0' ? 'selected' : '' ?>>Tắt quảng cáo</option>
@@ -3250,6 +3257,10 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                     </label>
                                     <label class="block text-sm font-semibold text-gray-700">Coin thưởng khi xem video
                                         <input type="number" min="1" max="100000" name="admob_rewarded_coins" value="<?= htmlspecialchars($admobConfig['rewarded_coins']) ?>" class="<?= $admobInputClass ?>">
+                                    </label>
+                                    <label class="block text-sm font-semibold text-gray-700">Video thưởng tối đa / ngày
+                                        <input type="number" min="0" max="1000" name="admob_rewarded_daily_limit" value="<?= htmlspecialchars($admobConfig['rewarded_daily_limit']) ?>" class="<?= $admobInputClass ?>">
+                                        <span class="mt-1 block text-xs font-normal text-gray-500">Tính theo múi giờ trên thiết bị của người dùng; 0 = không giới hạn.</span>
                                     </label>
                                 </div>
                                 <div class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">

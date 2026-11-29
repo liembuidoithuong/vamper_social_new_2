@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:get/get.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../app/theme/app_colors.dart';
@@ -44,6 +45,12 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
   bool _isRewardAdBusy = false;
   String? _rewardAdMessage;
   bool _rewardMessageSuccess = false;
+  int _rewardedUsedToday = 0;
+  int _rewardedDailyLimit = 10;
+  bool _rewardLimitLoaded = false;
+
+  bool get _rewardDailyLimitReached =>
+      _rewardedDailyLimit > 0 && _rewardedUsedToday >= _rewardedDailyLimit;
 
   bool get _canPurchase =>
       !_isLoadingPaymentSettings &&
@@ -104,6 +111,80 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     _loadMarketPrices();
     _loadOpenCryptoOrders();
     _loadAdmobConfig();
+    _loadRewardLimit();
+  }
+
+  Future<void> _loadRewardLimit() async {
+    try {
+      final timezone = await FlutterTimezone.getLocalTimezone();
+      final response = await Get.find<AuthController>().apiService.get(
+        ApiConstants.getAdRewardLimit,
+        params: {'timezone': timezone.identifier},
+      );
+      final data = response.data is Map ? response.data['data'] : null;
+      if (response.data['success'] == true && data is Map && mounted) {
+        setState(() {
+          _rewardedUsedToday =
+              int.tryParse(data['used_today']?.toString() ?? '') ?? 0;
+          _rewardedDailyLimit =
+              int.tryParse(data['daily_limit']?.toString() ?? '') ?? 10;
+          _rewardLimitLoaded = true;
+        });
+      }
+    } catch (_) {
+      // The create-session and SSV endpoints still enforce the limit.
+    }
+  }
+
+  Future<void> _notifyRewardReceived({
+    required int coins,
+    required int? balance,
+  }) async {
+    try {
+      await SystemSound.play(SystemSoundType.click);
+    } catch (_) {}
+    try {
+      await HapticFeedback.mediumImpact();
+    } catch (_) {}
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.celebration_rounded,
+          color: AppColors.primary,
+          size: 42,
+        ),
+        title: const Text('Reward received!'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '+$coins Vamper Coins',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.primary,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            if (balance != null) ...[
+              const SizedBox(height: 8),
+              Text('New balance: $balance VPC'),
+            ],
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            child: const Text('Great!'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadAdmobConfig() async {
@@ -131,6 +212,14 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     final config = _admobConfig;
     if (config == null || config['enabled'] != true || !_hasActiveRewardedUnit)
       return;
+    if (config['test_mode'] != true && _rewardDailyLimitReached) {
+      setState(() {
+        _rewardAdMessage =
+            'You have reached today’s video limit. Please come back tomorrow.';
+        _rewardMessageSuccess = false;
+      });
+      return;
+    }
     setState(() {
       _isRewardAdBusy = true;
       _rewardAdMessage = null;
@@ -145,9 +234,10 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           ? 'ios'
           : 'android';
       if (!testMode) {
+        final timezone = await FlutterTimezone.getLocalTimezone();
         final session = await Get.find<AuthController>().apiService.post(
           ApiConstants.createAdRewardSession,
-          data: {'platform': platform},
+          data: {'platform': platform, 'timezone': timezone.identifier},
         );
         if (session.data['success'] != true || session.data['data'] is! Map) {
           throw StateError(
@@ -279,6 +369,27 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   'You earned ${data['coins'] ?? expectedCoins} Vamper Coins!';
               _rewardMessageSuccess = true;
             });
+          await _loadRewardLimit();
+          await _notifyRewardReceived(
+            coins:
+                int.tryParse(data['coins']?.toString() ?? '') ?? expectedCoins,
+            balance: balance,
+          );
+          return;
+        }
+        if (response.data['success'] == true &&
+            data is Map &&
+            data['status'] == 'expired') {
+          await _loadRewardLimit();
+          if (mounted) {
+            setState(() {
+              _isRewardAdBusy = false;
+              _rewardAdMessage = _rewardDailyLimitReached
+                  ? 'You have reached today’s rewarded video limit. No VPC was added.'
+                  : 'This reward session expired. No VPC was added; please try again.';
+              _rewardMessageSuccess = false;
+            });
+          }
           return;
         }
       } catch (_) {
@@ -1863,6 +1974,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     final testMode = _admobConfig?['test_mode'] == true;
     final coins =
         int.tryParse(_admobConfig?['rewarded_coins']?.toString() ?? '') ?? 0;
+    final limitReached = !testMode && _rewardDailyLimitReached;
     final unsupported =
         kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&
@@ -1927,6 +2039,21 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               const VpcCoinIcon(size: 30),
             ],
           ),
+          if (!testMode && _rewardLimitLoaded) ...[
+            const SizedBox(height: 10),
+            Text(
+              _rewardedDailyLimit == 0
+                  ? 'Completed today: $_rewardedUsedToday videos · No daily limit'
+                  : 'Today: $_rewardedUsedToday/$_rewardedDailyLimit videos · ${(_rewardedDailyLimit - _rewardedUsedToday).clamp(0, _rewardedDailyLimit)} remaining',
+              style: TextStyle(
+                color: limitReached
+                    ? AppColors.primary
+                    : AppColors.textSecondary,
+                fontSize: 12,
+                fontWeight: limitReached ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
           if (_rewardAdMessage != null) ...[
             const SizedBox(height: 12),
             Text(
@@ -1950,7 +2077,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: _isRewardAdBusy ? null : _watchRewardedAd,
+                onPressed: _isRewardAdBusy || limitReached
+                    ? null
+                    : _watchRewardedAd,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
@@ -1973,7 +2102,11 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                       )
                     : const Icon(Icons.play_arrow_rounded),
                 label: Text(
-                  _isRewardAdBusy ? 'Loading / verifying ad…' : 'Watch video',
+                  _isRewardAdBusy
+                      ? 'Loading / verifying ad…'
+                      : limitReached
+                      ? 'Daily limit reached'
+                      : 'Watch video',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),

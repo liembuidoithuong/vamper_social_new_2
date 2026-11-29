@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   connectivity_plus
   file_selector_windows
+  flutter_timezone
   flutter_webrtc
   geolocator_windows
   livekit_client

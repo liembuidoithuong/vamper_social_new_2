@@ -4,6 +4,7 @@ require_once __DIR__ . '/api/libs/PolygonUsdcPayments.php';
 require_once __DIR__ . '/api/libs/SolanaPayments.php';
 require_once __DIR__ . '/api/libs/ConfiguredCryptoPayments.php';
 require_once __DIR__ . '/api/libs/DeviceSecurity.php';
+require_once __DIR__ . '/api/libs/AiModeration.php';
 require_once __DIR__ . '/api/libs/LiveKit.php';
 
 function adminQueryString(string $key, string $default = ''): string
@@ -234,6 +235,7 @@ if ($isAdminLoggedIn) {
     ensurePartyManagementSchema($db);
     ensureConfiguredCryptoSchema($db);
     ensureDeviceSecuritySchema($db);
+    ensureAiModerationSchema($db);
     $db->exec("CREATE TABLE IF NOT EXISTS settings (
         `key` VARCHAR(255) PRIMARY KEY,
         `value` TEXT NOT NULL
@@ -244,8 +246,10 @@ if ($isAdminLoggedIn) {
 if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $postAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
     $requiredPermission = match ($postAction) {
-        'set_user_status', 'create_user', 'edit_user', 'delete_user' => 'users',
+        'set_user_status', 'send_user_warning', 'create_user', 'edit_user', 'delete_user' => 'users',
         'save_device_policy', 'set_device_status' => 'devices',
+        'save_ai_moderation_settings' => 'settings',
+        'review_ai_moderation' => 'ai_moderation',
         'adjust_coins', 'save_polygon_payment_settings', 'save_solana_payment_settings',
         'save_configured_crypto_method' => 'finance',
         'save_app_maintenance' => 'finance',
@@ -273,6 +277,145 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!adminHasPermission($_SESSION['admin_role'], $requiredPermission)) {
         http_response_code(403);
         $error = 'Tài khoản của bạn không được cấp quyền cho thao tác này.';
+    } elseif ($postAction === 'save_ai_moderation_settings') {
+        $enabled = filter_var($_POST['ai_enabled'] ?? null, FILTER_VALIDATE_INT);
+        $provider = is_string($_POST['ai_provider'] ?? null) ? $_POST['ai_provider'] : '';
+        $endpoint = trim(is_string($_POST['ai_endpoint'] ?? null) ? $_POST['ai_endpoint'] : '');
+        $model = trim(is_string($_POST['ai_model'] ?? null) ? $_POST['ai_model'] : '');
+        $apiKey = trim(is_string($_POST['ai_api_key'] ?? null) ? $_POST['ai_api_key'] : '');
+        $hideThreshold = filter_var($_POST['auto_hide_threshold'] ?? null, FILTER_VALIDATE_FLOAT);
+        $reviewThreshold = filter_var($_POST['review_threshold'] ?? null, FILTER_VALIDATE_FLOAT);
+        $currentAiSettings = aiModerationSettings($db);
+
+        if (
+            !in_array($enabled, [0, 1], true)
+            || !in_array($provider, AI_MODERATION_PROVIDERS, true)
+            || $model === '' || strlen($model) > 120
+            || $hideThreshold === false || $hideThreshold <= 0 || $hideThreshold > 1
+            || $reviewThreshold === false || $reviewThreshold < 0
+            || $reviewThreshold >= $hideThreshold
+            || strlen($endpoint) > 2048
+            || ($provider === 'openai_compatible' && $endpoint === '')
+        ) {
+            $error = 'Vui lòng kiểm tra provider, model, endpoint và hai ngưỡng (0–1, review thấp hơn auto-hide).';
+        } else {
+            try {
+                $resolvedEndpoint = aiModerationEndpoint($provider, $endpoint !== '' ? $endpoint : null);
+                aiModerationValidateEndpoint($resolvedEndpoint, $provider);
+                $encryptedKey = $apiKey !== ''
+                    ? aiModerationEncrypt($apiKey)
+                    : ($currentAiSettings['api_key_encrypted'] ?? null);
+                $plainKey = $apiKey !== ''
+                    ? $apiKey
+                    : aiModerationDecrypt($encryptedKey);
+                if ($enabled === 1 && (!$encryptedKey || !$plainKey || $model === '')) {
+                    throw new DomainException('Cần có API key và model trước khi bật AI moderation.');
+                }
+
+                $db->beginTransaction();
+                $db->prepare(
+                    'UPDATE ai_moderation_settings
+                     SET enabled = :enabled, provider = :provider, endpoint = :endpoint,
+                         model = :model, api_key_encrypted = :api_key,
+                         auto_hide_threshold = :hide_threshold, review_threshold = :review_threshold
+                     WHERE id = 1'
+                )->execute([
+                    ':enabled' => $enabled,
+                    ':provider' => $provider,
+                    ':endpoint' => $endpoint !== '' ? $endpoint : null,
+                    ':model' => $model,
+                    ':api_key' => $encryptedKey,
+                    ':hide_threshold' => $hideThreshold,
+                    ':review_threshold' => $reviewThreshold,
+                ]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'ai_moderation_settings_updated',
+                    'ai_moderation_settings',
+                    '1',
+                    [
+                        'enabled' => $enabled === 1,
+                        'provider' => $provider,
+                        'model' => $model,
+                        'api_key_changed' => $apiKey !== '',
+                    ]
+                );
+                $db->commit();
+                $success = $enabled === 1
+                    ? 'Đã lưu và bật cấu hình AI moderation.'
+                    : 'Đã lưu cấu hình AI moderation (đang tắt).';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('AI moderation configuration update failed: ' . $exception->getMessage());
+                $error = 'Không thể lưu cấu hình AI. Kiểm tra khóa mã hóa trên server và endpoint.';
+            }
+        }
+    } elseif ($postAction === 'review_ai_moderation') {
+        $jobId = filter_var($_POST['job_id'] ?? null, FILTER_VALIDATE_INT);
+        $decision = is_string($_POST['decision'] ?? null) ? $_POST['decision'] : '';
+        if (!$jobId || !in_array($decision, ['approve', 'hide', 'reviewed', 'retry'], true)) {
+            $error = 'Quyết định kiểm duyệt AI không hợp lệ.';
+        } else {
+            try {
+                $db->beginTransaction();
+                $jobQuery = $db->prepare(
+                    'SELECT id, target_type, target_id FROM ai_moderation_jobs WHERE id = :id FOR UPDATE'
+                );
+                $jobQuery->execute([':id' => $jobId]);
+                $job = $jobQuery->fetch(PDO::FETCH_ASSOC);
+                if (!$job) {
+                    throw new DomainException('Không tìm thấy mục kiểm duyệt AI.');
+                }
+                if ($decision === 'retry') {
+                    $db->prepare(
+                        "UPDATE ai_moderation_jobs
+                         SET status = 'queued', attempts = 0, last_error = NULL,
+                             risk_score = NULL, confidence = NULL, categories_json = NULL,
+                             explanation = NULL, provider = NULL, model = NULL
+                         WHERE id = :id"
+                    )->execute([':id' => $jobId]);
+                    $jobStatus = 'retried';
+                } elseif ($job['target_type'] === 'post' && in_array($decision, ['approve', 'hide'], true)) {
+                    $db->prepare('UPDATE posts SET status = :status WHERE id = :id')
+                        ->execute([':status' => $decision === 'approve' ? 1 : 0, ':id' => (int)$job['target_id']]);
+                    $jobStatus = $decision === 'approve' ? 'approved_by_admin' : 'hidden_by_admin';
+                } elseif ($job['target_type'] === 'report' && $decision === 'reviewed') {
+                    $jobStatus = 'reviewed';
+                } else {
+                    throw new DomainException('Quyết định không áp dụng cho loại mục này.');
+                }
+                $db->prepare(
+                    'UPDATE ai_moderation_jobs
+                     SET status = :status, reviewed_by = :admin, reviewed_at = UTC_TIMESTAMP()
+                     WHERE id = :id'
+                )->execute([
+                    ':status' => $jobStatus,
+                    ':admin' => (int)$_SESSION['admin_id'],
+                    ':id' => $jobId,
+                ]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'ai_moderation_' . $jobStatus,
+                    $job['target_type'],
+                    (int)$job['target_id'],
+                    ['job_id' => $jobId]
+                );
+                $db->commit();
+                $success = 'Đã lưu quyết định kiểm duyệt AI.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('AI moderation review failed: ' . $exception->getMessage());
+                $error = 'Không thể lưu quyết định kiểm duyệt AI.';
+            }
+        }
     } elseif ($postAction === 'create_party') {
         $title = trim($_POST['title'] ?? '');
         $theme = trim($_POST['theme'] ?? '');
@@ -519,22 +662,101 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $userId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
         $newStatus = filter_var($_POST['is_active'] ?? null, FILTER_VALIDATE_INT);
         $reason = trim($_POST['reason'] ?? '');
-        if (!$userId || !in_array($newStatus, [0, 1], true) || $reason === '') {
+        if (!$userId || !in_array($newStatus, [0, 1], true) || $reason === '' || strlen($reason) > 500) {
             $error = 'Cần chọn tài khoản, trạng thái và nhập lý do.';
         } else {
-            $target = $db->prepare('SELECT role, is_active FROM users WHERE id = :id FOR UPDATE');
-            $db->beginTransaction();
-            $target->execute([':id' => $userId]);
-            $oldStatus = $target->fetch(PDO::FETCH_ASSOC);
-            if (!$oldStatus || $oldStatus['role'] === 'admin' || $userId === (int)$_SESSION['admin_id']) {
-                $db->rollBack();
-                $error = 'Không thể thay đổi trạng thái tài khoản quản trị hoặc tài khoản không tồn tại.';
-            } else {
+            ensureUserNotificationsTable($db);
+            try {
+                $db->beginTransaction();
+                $target = $db->prepare('SELECT role, is_active FROM users WHERE id = :id FOR UPDATE');
+                $target->execute([':id' => $userId]);
+                $oldStatus = $target->fetch(PDO::FETCH_ASSOC);
+                if (!$oldStatus || $oldStatus['role'] === 'admin' || $userId === (int)$_SESSION['admin_id']) {
+                    throw new DomainException('Không thể thay đổi trạng thái tài khoản quản trị hoặc tài khoản không tồn tại.');
+                }
+                if ((int)$oldStatus['is_active'] === $newStatus) {
+                    throw new DomainException('Trạng thái tài khoản đã được cập nhật trước đó.');
+                }
+
+                $isUnlock = $newStatus === 1;
                 $update = $db->prepare('UPDATE users SET is_active = :status WHERE id = :id');
                 $update->execute([':status' => $newStatus, ':id' => $userId]);
-                writeAdminAudit($db, (int)$_SESSION['admin_id'], $newStatus ? 'user_unblocked' : 'user_blocked', 'user', $userId, ['reason' => $reason]);
+                createUserNotification(
+                    $db,
+                    $userId,
+                    (int)$_SESSION['admin_id'],
+                    $isUnlock ? 'account_unlocked' : 'account_locked',
+                    $isUnlock ? 'Tài khoản đã được mở khóa' : 'Tài khoản đã bị khóa',
+                    ($isUnlock
+                        ? 'Tài khoản của bạn đã được mở khóa.'
+                        : 'Tài khoản của bạn đã bị khóa.')
+                        . ' Lý do: ' . $reason
+                        . ($isUnlock ? '' : ' Nếu bạn cho rằng đây là nhầm lẫn, vui lòng liên hệ bộ phận hỗ trợ.')
+                );
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    $isUnlock ? 'user_unblocked' : 'user_blocked',
+                    'user',
+                    $userId,
+                    ['reason' => $reason]
+                );
                 $db->commit();
-                $success = 'Đã cập nhật trạng thái tài khoản và ghi nhật ký.';
+                $success = $isUnlock
+                    ? 'Đã mở khóa tài khoản và gửi thông báo cho người dùng.'
+                    : 'Đã khóa tài khoản và gửi thông báo cho người dùng.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('Admin user status update failed: ' . $exception->getMessage());
+                $error = 'Không thể cập nhật trạng thái tài khoản hoặc gửi thông báo.';
+            }
+        }
+    } elseif ($postAction === 'send_user_warning') {
+        $userId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
+        $reason = trim($_POST['reason'] ?? '');
+        if (!$userId || $reason === '' || strlen($reason) > 500) {
+            $error = 'Cần chọn tài khoản và nhập lý do cảnh báo (tối đa 500 ký tự).';
+        } else {
+            ensureUserNotificationsTable($db);
+            try {
+                $db->beginTransaction();
+                $target = $db->prepare('SELECT role FROM users WHERE id = :id FOR UPDATE');
+                $target->execute([':id' => $userId]);
+                $targetUser = $target->fetch(PDO::FETCH_ASSOC);
+                if (!$targetUser || $targetUser['role'] === 'admin' || $userId === (int)$_SESSION['admin_id']) {
+                    throw new DomainException('Không thể cảnh báo tài khoản quản trị hoặc tài khoản không tồn tại.');
+                }
+
+                createUserNotification(
+                    $db,
+                    $userId,
+                    (int)$_SESSION['admin_id'],
+                    'account_warning',
+                    'Cảnh báo về tài khoản',
+                    'Tài khoản của bạn đã nhận cảnh báo vi phạm chính sách. Lý do: '
+                        . $reason
+                        . ' Vui lòng tuân thủ quy định cộng đồng để tránh bị hạn chế tài khoản.'
+                );
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'user_warning_sent',
+                    'user',
+                    $userId,
+                    ['reason' => $reason]
+                );
+                $db->commit();
+                $success = 'Đã gửi cảnh báo cho người dùng.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('Admin user warning failed: ' . $exception->getMessage());
+                $error = 'Không thể gửi cảnh báo cho người dùng.';
             }
         }
     } elseif ($postAction === 'delete_user') {
@@ -816,6 +1038,16 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->beginTransaction();
             $db->prepare('UPDATE posts SET status = :status WHERE id = :id')
                 ->execute([':status' => $status, ':id' => $postId]);
+            $db->prepare(
+                "UPDATE ai_moderation_jobs
+                 SET status = :job_status, reviewed_by = :admin, reviewed_at = UTC_TIMESTAMP()
+                 WHERE target_type = 'post' AND target_id = :post_id
+                   AND status IN ('queued', 'processing', 'needs_review', 'auto_hidden', 'failed')"
+            )->execute([
+                ':job_status' => $status ? 'approved_by_admin' : 'hidden_by_admin',
+                ':admin' => (int)$_SESSION['admin_id'],
+                ':post_id' => $postId,
+            ]);
             writeAdminAudit($db, (int)$_SESSION['admin_id'], $status ? 'post_restored' : 'post_hidden', 'post', $postId);
             $db->commit();
             $success = $status ? 'Đã khôi phục bài viết.' : 'Đã ẩn bài viết; dữ liệu vẫn được giữ lại.';
@@ -1666,7 +1898,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'dashboard' => 'dashboard', 'users' => 'users', 'posts' => 'reports',
         'reports' => 'reports', 'parties' => 'parties', 'wallet' => 'finance', 'ledger' => 'finance',
         'shop' => 'shop', 'admins' => 'admins', 'audit' => 'audit', 'devices' => 'devices',
-        'settings' => 'settings', 'ads' => 'settings',
+        'settings' => 'settings', 'ads' => 'settings', 'ai_moderation' => 'ai_moderation',
     ];
     if (!isset($tabPermissions[$tab]) || !adminHasPermission($adminRole, $tabPermissions[$tab])) {
         $tab = 'dashboard';
@@ -1854,6 +2086,35 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         FROM admin_audit_log l LEFT JOIN users u ON u.id = l.actor_id
         ORDER BY l.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
     $devicePolicy = deviceSecurityConfig($db);
+    $aiSettings = aiModerationSettings($db);
+    $aiEncryptionConfigured = true;
+    try {
+        aiModerationMasterKey();
+    } catch (RuntimeException) {
+        $aiEncryptionConfigured = false;
+    }
+    $aiJobs = [];
+    if ($tab === 'ai_moderation') {
+        $aiJobs = $db->query(
+            "SELECT j.*, p.content AS post_content, p.user_id AS post_author_id,
+                    post_user.full_name AS post_author_name, post_user.email AS post_author_email,
+                    r.reason AS report_reason, r.description AS report_description,
+                    r.target_type AS report_target_type, r.target_id AS report_target_id,
+                    report_target.content AS reported_post_content,
+                    COALESCE(report_post_user.full_name, report_user.full_name) AS report_target_name,
+                    COALESCE(report_post_user.email, report_user.email) AS report_target_email
+             FROM ai_moderation_jobs j
+             LEFT JOIN posts p ON j.target_type = 'post' AND p.id = j.target_id
+             LEFT JOIN users post_user ON post_user.id = p.user_id
+             LEFT JOIN reports r ON j.target_type = 'report' AND r.id = j.target_id
+             LEFT JOIN posts report_target ON r.target_type = 'post' AND report_target.id = r.target_id
+             LEFT JOIN users report_post_user ON report_post_user.id = report_target.user_id
+             LEFT JOIN users report_user ON r.target_type = 'user' AND report_user.id = r.target_id
+             WHERE j.status IN ('queued', 'processing', 'needs_review', 'auto_hidden', 'failed')
+             ORDER BY j.risk_score DESC, j.created_at DESC
+             LIMIT 100"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
     $deviceRows = [];
     $totalDevicePages = 1;
     $totalDevices = 0;
@@ -1927,6 +2188,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     'parties' => ['parties', 'fa-headphones', 'Quản Lý Phòng Party'],
                     'posts' => ['reports', 'fa-newspaper', 'Kiểm Duyệt Bài Đăng'],
                     'reports' => ['reports', 'fa-flag', 'Quản Lý Tố Cáo'],
+                    'ai_moderation' => ['ai_moderation', 'fa-shield-halved', 'AI Kiểm Duyệt'],
                     'wallet' => ['finance', 'fa-wallet', 'Ví & Giao Dịch'],
                     'ledger' => ['finance', 'fa-book', 'Sổ Cái VPC'],
                     'shop' => ['shop', 'fa-store', 'Quản Lý Shop'],
@@ -1969,6 +2231,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             'devices' => 'Quản Lý Thiết Bị',
                             'posts' => 'Kiểm Duyệt Bài Đăng',
                             'reports' => 'Quản Lý Tố Cáo',
+                            'ai_moderation' => 'AI Kiểm Duyệt Nội Dung',
                             'wallet' => 'Ví & Giao Dịch Tài Chính',
                             'ledger' => 'Sổ Cái VPC',
                             'shop' => 'Quản Lý Shop',
@@ -2146,6 +2409,13 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                                 <input type="hidden" name="is_active" value="<?= $u['is_active'] ? 0 : 1 ?>">
                                                 <input type="text" name="reason" required maxlength="500" placeholder="Lý do khóa/mở" class="w-24 px-2 py-1 border rounded text-xs">
                                                 <button type="submit" class="px-2.5 py-1.5 text-white rounded text-xs font-semibold shadow-sm transition <?= $toggleClass ?>" title="<?= $toggleText ?>"><?= $toggleText ?></button>
+                                            </form>
+                                            <form method="POST" class="inline-flex items-center gap-1 mt-1" onsubmit="return confirm('Gửi cảnh báo vi phạm chính sách cho người dùng này?');">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                <input type="hidden" name="action" value="send_user_warning">
+                                                <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                                <input type="text" name="reason" required maxlength="500" placeholder="Lý do cảnh báo" class="w-28 px-2 py-1 border rounded text-xs">
+                                                <button type="submit" class="px-2.5 py-1.5 bg-amber-500 text-white rounded text-xs font-semibold shadow-sm hover:bg-amber-600 transition">Gửi cảnh báo</button>
                                             </form>
                                             <form method="POST" class="inline" onsubmit="return confirm('XÓA VĨNH VIỄN tài khoản #<?= (int)$u['id'] ?> và dữ liệu cá nhân liên quan? Giao dịch VPC và nhật ký kiểm toán sẽ được giữ lại. Thao tác này không thể hoàn tác.');">
                                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
@@ -3306,6 +3576,194 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?php else: ?>
                         <div class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">Chỉ super admin được phép cấu hình AdMob.</div>
                     <?php endif; ?>
+                <?php elseif ($tab === 'ai_moderation'): ?>
+                    <div class="space-y-6">
+                        <section class="bg-white rounded-xl shadow-sm border p-5">
+                            <div class="mb-4">
+                                <h2 class="text-lg font-bold text-gray-800">Cấu hình AI moderation</h2>
+                                <p class="mt-1 text-sm text-gray-600">
+                                    AI phân loại spam/scam, quấy rối/thù ghét, khỏa thân/tình dục, bạo lực và tự hại.
+                                    Bài đăng chờ AI sẽ bị ẩn khỏi feed; điểm cao tự ẩn, tài khoản không bị AI tự khóa.
+                                </p>
+                            </div>
+                            <div class="mb-5 rounded-lg <?= $aiEncryptionConfigured ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900' ?> p-3 text-sm">
+                                <?= $aiEncryptionConfigured
+                                    ? 'Khóa mã hóa server đã sẵn sàng.'
+                                    : 'Chưa cấu hình VAMPER_AI_ENCRYPTION_KEY; không thể lưu API key hoặc bật AI.' ?>
+                            </div>
+                            <form method="POST" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <input type="hidden" name="tab" value="ai_moderation">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="action" value="save_ai_moderation_settings">
+                                <label class="text-sm font-medium">
+                                    Provider
+                                    <?php $aiFormProvider = $_POST['ai_provider'] ?? $aiSettings['provider']; ?>
+                                    <select name="ai_provider" class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                        <?php foreach ([
+                                            'openai' => 'OpenAI',
+                                            'gemini' => 'Google Gemini',
+                                            'anthropic' => 'Anthropic Claude',
+                                            'mistral' => 'Mistral AI',
+                                            'deepseek' => 'DeepSeek',
+                                            'groq' => 'Groq',
+                                            'openai_compatible' => 'OpenAI-compatible / Custom',
+                                        ] as $providerValue => $providerLabel): ?>
+                                            <option value="<?= htmlspecialchars($providerValue) ?>" <?= $aiFormProvider === $providerValue ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($providerLabel) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                                <label class="text-sm font-medium">
+                                    Model ID
+                                    <input name="ai_model" required maxlength="120"
+                                           value="<?= htmlspecialchars($_POST['ai_model'] ?? $aiSettings['model'] ?? '') ?>"
+                                           placeholder="Model hỗ trợ ảnh nếu cần kiểm duyệt ảnh"
+                                           class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium md:col-span-2">
+                                    API endpoint (bắt buộc với Custom; provider native có endpoint mặc định)
+                                    <input name="ai_endpoint" maxlength="2048"
+                                           value="<?= htmlspecialchars($_POST['ai_endpoint'] ?? $aiSettings['endpoint'] ?? '') ?>"
+                                           placeholder="https://api.example.com/v1/chat/completions"
+                                           class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium md:col-span-2">
+                                    API key
+                                    <input name="ai_api_key" type="password" maxlength="2000" autocomplete="new-password"
+                                           placeholder="<?= !empty($aiSettings['api_key_encrypted']) ? 'Đã lưu key mã hóa; để trống để giữ nguyên' : 'Nhập API key' ?>"
+                                           class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium">
+                                    Ngưỡng đưa vào hàng đợi admin
+                                    <input name="review_threshold" type="number" min="0" max="0.99" step="0.01" required
+                                           value="<?= htmlspecialchars((string)($_POST['review_threshold'] ?? $aiSettings['review_threshold'])) ?>"
+                                           class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                </label>
+                                <label class="text-sm font-medium">
+                                    Ngưỡng tự ẩn bài
+                                    <input name="auto_hide_threshold" type="number" min="0.01" max="1" step="0.01" required
+                                           value="<?= htmlspecialchars((string)($_POST['auto_hide_threshold'] ?? $aiSettings['auto_hide_threshold'])) ?>"
+                                           class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                </label>
+                                <label class="flex items-center gap-3 text-sm font-medium md:col-span-2">
+                                    <select name="ai_enabled" class="border rounded-lg px-3 py-2">
+                                        <option value="0" <?= !($aiSettings['enabled'] ?? false) && ($_POST['ai_enabled'] ?? '0') !== '1' ? 'selected' : '' ?>>Tắt AI</option>
+                                        <option value="1" <?= ($aiSettings['enabled'] ?? false) || ($_POST['ai_enabled'] ?? '') === '1' ? 'selected' : '' ?>>Bật AI moderation</option>
+                                    </select>
+                                    Khi bật, bài đăng mới ở trạng thái chờ cho đến khi worker xử lý.
+                                </label>
+                                <div class="md:col-span-2 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                                    <p class="max-w-3xl text-xs text-gray-500">
+                                        Khi bật, chữ và ảnh (tối đa 4 ảnh, 5 MB/ảnh) được gửi tới API provider đã chọn.
+                                        Nội dung tố cáo và một số tín hiệu tài khoản/bài đăng gần đây cũng được gửi để phân loại.
+                                        Chỉ chọn model hỗ trợ vision nếu muốn kiểm duyệt ảnh. API key được mã hóa AES-256-GCM;
+                                        không lưu lại giá trị key dạng đọc được.
+                                    </p>
+                                    <button class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
+                                        Lưu cấu hình
+                                    </button>
+                                </div>
+                            </form>
+                        </section>
+
+                        <section class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                            <div class="border-b p-5">
+                                <h2 class="text-lg font-bold text-gray-800">Hàng đợi và quyết định AI</h2>
+                                <p class="mt-1 text-sm text-gray-600">
+                                    Để chạy nền, cấu hình cron trên máy chủ: <code>php backend_api/api/process-ai-moderation.php 20</code>
+                                    chạy định kỳ mỗi phút. Tố cáo được AI phân loại hỗ trợ; admin vẫn xử lý kết quả tại Quản Lý Tố Cáo.
+                                </p>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full min-w-[1000px] text-left text-sm">
+                                    <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+                                        <tr>
+                                            <th class="p-3">Đối tượng</th>
+                                            <th class="p-3">Nội dung</th>
+                                            <th class="p-3">Rủi ro / nhãn</th>
+                                            <th class="p-3">AI / trạng thái</th>
+                                            <th class="p-3">Xử lý admin</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                    <?php foreach ($aiJobs as $job):
+                                        $isPostJob = $job['target_type'] === 'post';
+                                        $jobText = $isPostJob
+                                            ? (string)($job['post_content'] ?? 'Bài đăng không còn tồn tại.')
+                                            : ('Tố cáo: ' . ($job['report_reason'] ?? 'Đã xóa')
+                                                . ' — ' . ($job['report_description'] ?? ''));
+                                        $jobCategories = json_decode((string)($job['categories_json'] ?? '[]'), true);
+                                    ?>
+                                        <tr class="align-top">
+                                            <td class="p-3">
+                                                <span class="font-semibold"><?= $isPostJob ? 'Bài đăng' : 'Tố cáo' ?> #<?= (int)$job['target_id'] ?></span>
+                                                <div class="text-xs text-gray-500">
+                                                    <?= htmlspecialchars($isPostJob
+                                                        ? (($job['post_author_name'] ?? 'Người dùng') . ' · ' . ($job['post_author_email'] ?? ''))
+                                                        : (($job['report_target_name'] ?? 'Đối tượng') . ' · ' . ($job['report_target_email'] ?? ''))) ?>
+                                                </div>
+                                            </td>
+                                            <td class="max-w-lg whitespace-pre-wrap break-words p-3 text-xs">
+                                                <?= htmlspecialchars(mb_substr($jobText, 0, 1000)) ?>
+                                                <?php if (!$isPostJob && !empty($job['reported_post_content'])): ?>
+                                                    <div class="mt-2 border-l-2 border-gray-300 pl-2 text-gray-600">
+                                                        Bài bị tố cáo: <?= htmlspecialchars(mb_substr((string)$job['reported_post_content'], 0, 500)) ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="p-3">
+                                                <div class="font-bold"><?= $job['risk_score'] === null ? '—' : number_format((float)$job['risk_score'] * 100, 1) . '%' ?></div>
+                                                <div class="text-xs text-gray-500">
+                                                    <?= htmlspecialchars(implode(', ', is_array($jobCategories) ? $jobCategories : [])) ?>
+                                                </div>
+                                                <div class="mt-1 max-w-xs text-xs text-gray-600"><?= htmlspecialchars($job['explanation'] ?? '') ?></div>
+                                            </td>
+                                            <td class="p-3">
+                                                <?= htmlspecialchars($job['provider'] ? $job['provider'] . ' / ' . $job['model'] : 'Chưa chạy') ?>
+                                                <div class="text-xs font-semibold"><?= htmlspecialchars($job['status']) ?></div>
+                                                <?php if (!empty($job['last_error'])): ?>
+                                                    <div class="mt-1 max-w-xs text-xs text-red-600"><?= htmlspecialchars($job['last_error']) ?></div>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="p-3">
+                                                <div class="flex flex-wrap gap-2">
+                                                <?php foreach (($isPostJob ? ['approve' => 'Duyệt', 'hide' => 'Giữ ẩn'] : ['reviewed' => 'Đã xem tố cáo']) as $decision => $label): ?>
+                                                    <form method="POST" onsubmit="return confirm('Xác nhận: <?= htmlspecialchars($label, ENT_QUOTES) ?>?');">
+                                                        <input type="hidden" name="tab" value="ai_moderation">
+                                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                        <input type="hidden" name="action" value="review_ai_moderation">
+                                                        <input type="hidden" name="job_id" value="<?= (int)$job['id'] ?>">
+                                                        <input type="hidden" name="decision" value="<?= htmlspecialchars($decision) ?>">
+                                                        <button class="rounded px-2.5 py-1.5 text-xs font-semibold text-white <?= $decision === 'approve' ? 'bg-green-600' : 'bg-gray-700' ?>">
+                                                            <?= htmlspecialchars($label) ?>
+                                                        </button>
+                                                    </form>
+                                                <?php endforeach; ?>
+                                                <?php if ($job['status'] === 'failed'): ?>
+                                                    <form method="POST">
+                                                        <input type="hidden" name="tab" value="ai_moderation">
+                                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                        <input type="hidden" name="action" value="review_ai_moderation">
+                                                        <input type="hidden" name="job_id" value="<?= (int)$job['id'] ?>">
+                                                        <input type="hidden" name="decision" value="retry">
+                                                        <button class="rounded bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white">
+                                                            Chạy lại
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    <?php if (!$aiJobs): ?>
+                                        <tr><td colspan="5" class="p-6 text-center text-gray-500">Không có mục nào cần theo dõi.</td></tr>
+                                    <?php endif; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
                 <?php elseif ($tab === 'settings'): ?>
                     <?php if ($adminRole === 'super_admin'): ?>
                     <div class="mx-auto max-w-5xl space-y-6">

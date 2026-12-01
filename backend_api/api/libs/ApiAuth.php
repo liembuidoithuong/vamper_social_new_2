@@ -133,7 +133,11 @@ function enforceAppAvailability(PDO $db): void
     exit();
 }
 
-function authenticateApiUser(PDO $db, bool $allowDuringMaintenance = false): int
+function authenticateApiUser(
+    PDO $db,
+    bool $allowDuringMaintenance = false,
+    bool $allowInactiveAccount = false
+): int
 {
     try {
         ensureApiTokensTable($db);
@@ -174,6 +178,7 @@ function authenticateApiUser(PDO $db, bool $allowDuringMaintenance = false): int
     }
 
     try {
+        $activeAccountCondition = $allowInactiveAccount ? '' : 'AND u.is_active = 1';
         $stmt = $db->prepare(
             "SELECT t.user_id, t.device_id
              FROM api_tokens t
@@ -182,7 +187,7 @@ function authenticateApiUser(PDO $db, bool $allowDuringMaintenance = false): int
              LEFT JOIN device_security_config c ON c.id = 1
              WHERE t.token_hash = :token_hash
                AND t.expires_at > UTC_TIMESTAMP()
-               AND u.is_active = 1
+               $activeAccountCondition
                AND (d.is_blocked IS NULL OR d.is_blocked = 0)
                AND (t.device_id IS NOT NULL OR COALESCE(c.enforcement_enabled, 0) = 0)
              LIMIT 1"
@@ -224,6 +229,34 @@ function authenticateApiUser(PDO $db, bool $allowDuringMaintenance = false): int
     }
 
     return (int)$session['user_id'];
+}
+
+function getAccountDeactivationMessage(PDO $db, int $userId): string
+{
+    try {
+        $stmt = $db->prepare(
+            "SELECT type, body
+             FROM notifications
+             WHERE user_id = :user_id
+               AND type IN ('account_locked', 'account_unlocked')
+             ORDER BY id DESC
+             LIMIT 1"
+        );
+        $stmt->execute([':user_id' => $userId]);
+        $notification = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (
+            $notification
+            && $notification['type'] === 'account_locked'
+            && is_string($notification['body'])
+            && $notification['body'] !== ''
+        ) {
+            return $notification['body'];
+        }
+    } catch (PDOException $error) {
+        error_log('Unable to load account restriction notice: ' . $error->getMessage());
+    }
+
+    return 'Your account has been deactivated. Please contact support.';
 }
 
 function revokeApiToken(PDO $db): void

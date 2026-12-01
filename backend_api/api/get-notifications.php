@@ -1,17 +1,12 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
 
-$user_id = isset($_GET['user_id']) ? $_GET['user_id'] : null;
-
-if (empty($user_id)) {
-    http_response_code(400);
-    echo json_encode(["success" => false, "message" => "User ID is required."]);
-    exit();
-}
+$user_id = authenticateApiUser($db, false, true);
 
 try {
     // Ensure notifications table exists
@@ -30,7 +25,7 @@ try {
     $stmt = $db->prepare("SELECT id, sender_id, type, title, body, is_read, created_at
                           FROM notifications
                           WHERE user_id = :uid AND is_read = 0
-                          ORDER BY created_at DESC");
+                          ORDER BY created_at DESC, id DESC");
     $stmt->execute([':uid' => $user_id]);
     $notifications = $stmt->fetchAll(PDO::FETCH_ASSOC);
 

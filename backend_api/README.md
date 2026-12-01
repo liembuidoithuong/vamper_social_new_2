@@ -72,6 +72,67 @@ than proof of physical-device identity. Device tables and the `api_tokens`
 device column are created additively on first use; the database account needs
 `CREATE` and `ALTER` privileges.
 
+## User moderation notifications
+
+Admins with user-management permission can send a warning with a reason from
+the Users tab. Locking or unlocking an account also records an in-app
+notification and an audit entry in the same transaction. The app displays
+these notices through its existing notification polling; a locked user can
+still read their own account notice, and the login error shows the latest
+lock reason. This is in-app notification delivery, not remote push.
+
+## AI moderation
+
+The **AI Kiểm Duyệt** admin tab supports OpenAI, Gemini, Anthropic, Mistral,
+DeepSeek, Groq, and custom OpenAI-compatible chat-completions endpoints. The
+first three use their native request formats; Mistral, DeepSeek, Groq, and
+custom endpoints use the OpenAI-compatible format. Other native APIs require
+a provider adapter; there is no universal wire protocol for every AI service.
+Select a model that supports image input to moderate uploaded images.
+
+AI is off by default. When enabled, new posts are held out of the public feed
+until moderation finishes. Scores at or above the configured review threshold
+stay hidden for admin review; scores at or above the auto-hide threshold are
+automatically hidden. Lower-risk posts are published. AI classifies reports
+and supplies context for review but does not resolve reports or ban accounts.
+Admins can approve/hide posts, inspect explanations, retry failed jobs, and
+continue handling reports through the existing report queue. Recent post text
+and account signals are included to help identify spam patterns; report counts
+are signals only, not proof.
+
+Provider API keys are encrypted with AES-256-GCM in the database. Generate a
+dedicated 32-byte key and set its base64 value in the PHP-FPM/Apache environment
+on every API/admin host; never commit it or put it in the database:
+
+```text
+VAMPER_AI_ENCRYPTION_KEY=<base64 output of openssl rand -base64 32>
+```
+
+Changing or losing this key makes existing encrypted provider credentials
+unreadable; configure the key consistently on all hosts before saving API
+credentials. Provider endpoints must use HTTPS and resolve to public IP
+addresses. The worker sends post text and local uploaded images (up to four
+images, 5 MB each) to the selected provider. Obtain appropriate privacy notice
+and consent and review the provider's data retention terms before enabling
+external analysis.
+For a private-network/self-hosted OpenAI-compatible endpoint, the server
+operator may explicitly set `VAMPER_AI_ALLOW_PRIVATE_ENDPOINTS=1`; leave it
+unset for external providers. Only super admins can configure this endpoint.
+Use HTTPS with a valid certificate even on a private network.
+
+The PHP API does not perform slow model calls during post creation. Configure
+a server cron to process moderation jobs every minute, for example:
+
+```text
+* * * * * cd /path/to/project && php backend_api/api/process-ai-moderation.php 20
+```
+
+Failed jobs are retried up to three times and remain available to admins.
+Database migrations create `ai_moderation_settings` and
+`ai_moderation_jobs` additively. Model scores are probabilistic; monitor false
+positives and adjust thresholds. Keep human review available and do not treat
+AI scores or user reports alone as definitive evidence of an account violation.
+
 The Wallet & Transactions admin tab retains the legacy Polygon USDC and
 Solana SOL profiles and also supports custom crypto methods. Finance admins
 can configure EVM native coins/tokens and Solana native/SPL assets for custom

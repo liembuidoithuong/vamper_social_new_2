@@ -1,11 +1,12 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
 
-$current_user_id = isset($_GET['user_id']) ? $_GET['user_id'] : null;
+$current_user_id = readBearerToken() !== null ? authenticateApiUser($db) : null;
 $target_user_id = isset($_GET['target_user_id']) ? $_GET['target_user_id'] : null;
 $page = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
 $limit = isset($_GET['limit']) ? max(1, intval($_GET['limit'])) : 10;

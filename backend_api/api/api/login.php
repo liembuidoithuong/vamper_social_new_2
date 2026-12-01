@@ -38,46 +38,46 @@ try {
     if ($stmt->rowCount() > 0) {
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
         
-        // Check if account is active
-        if ($user['is_active'] == 0) {
-            http_response_code(403);
-            echo json_encode([
-                "success" => false,
-                "message" => "Your account has been deactivated. Please contact support."
-            ]);
-            exit();
-        }
-
         // Verify password
-        if (password_verify($data->password, $user['password'])) {
-            // Remove password from response
-            unset($user['password']);
-            
-            // Generate simple token (in production, use JWT)
-            $token = issueApiToken($db, (int)$user['id'], $deviceId);
-
-            // Update last login (optional)
-            $update_query = "UPDATE users SET updated_at = NOW() WHERE id = :id";
-            $update_stmt = $db->prepare($update_query);
-            $update_stmt->bindParam(":id", $user['id']);
-            $update_stmt->execute();
-
-            http_response_code(200);
-            echo json_encode([
-                "success" => true,
-                "message" => "Login successful!",
-                "data" => [
-                    "user" => $user,
-                    "token" => $token
-                ]
-            ]);
-        } else {
+        if (!password_verify($data->password, $user['password'])) {
             http_response_code(401);
             echo json_encode([
                 "success" => false,
                 "message" => "Invalid email or password."
             ]);
+            exit();
         }
+
+        if ($user['is_active'] == 0) {
+            http_response_code(403);
+            echo json_encode([
+                "success" => false,
+                "message" => getAccountDeactivationMessage($db, (int)$user['id'])
+            ]);
+            exit();
+        }
+
+        // Remove password from response
+        unset($user['password']);
+
+        // Generate simple token (in production, use JWT)
+        $token = issueApiToken($db, (int)$user['id'], $deviceId);
+
+        // Update last login (optional)
+        $update_query = "UPDATE users SET updated_at = NOW() WHERE id = :id";
+        $update_stmt = $db->prepare($update_query);
+        $update_stmt->bindParam(":id", $user['id']);
+        $update_stmt->execute();
+
+        http_response_code(200);
+        echo json_encode([
+            "success" => true,
+            "message" => "Login successful!",
+            "data" => [
+                "user" => $user,
+                "token" => $token
+            ]
+        ]);
     } else {
         http_response_code(401);
         echo json_encode([

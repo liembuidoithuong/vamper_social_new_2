@@ -1,6 +1,8 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/AiModeration.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -9,21 +11,30 @@ $db = $database->getConnection();
 $user_id = isset($_POST['user_id']) ? $_POST['user_id'] : null;
 $content = isset($_POST['content']) ? trim($_POST['content']) : '';
 
-if (empty($user_id)) {
+if (filter_var($user_id, FILTER_VALIDATE_INT) === false) {
     http_response_code(400);
     echo json_encode(["success" => false, "message" => "User ID is required."]);
     exit;
 }
 
 try {
+    $authenticatedUserId = authenticateApiUser($db);
+    if ($authenticatedUserId !== (int)$user_id) {
+        http_response_code(403);
+        echo json_encode(["success" => false, "message" => "You can only create posts for your own account."]);
+        exit;
+    }
+    $moderationEnabled = aiModerationSettings($db)['enabled'];
     $db->beginTransaction();
 
     // 2. Create Post
-    $query = "INSERT INTO posts (user_id, content) VALUES (:user_id, :content)";
+    $query = "INSERT INTO posts (user_id, content, status) VALUES (:user_id, :content, :status)";
     $stmt = $db->prepare($query);
-    $stmt->bindParam(':user_id', $user_id);
-    $stmt->bindParam(':content', $content);
-    $stmt->execute();
+    $stmt->execute([
+        ':user_id' => (int)$user_id,
+        ':content' => $content,
+        ':status' => $moderationEnabled ? 0 : 1,
+    ]);
 
     $post_id = $db->lastInsertId();
 
@@ -95,12 +106,17 @@ try {
         $stmt_link->execute();
     }
 
+    if ($moderationEnabled) {
+        enqueueAiModeration($db, 'post', (int)$post_id);
+    }
     $db->commit();
 
     http_response_code(201);
     echo json_encode([
         "success" => true,
-        "message" => "Moment shared successfully!",
+        "message" => $moderationEnabled
+            ? "Post submitted and is waiting for automated moderation."
+            : "Moment shared successfully!",
         "data" => [
             "post_id" => $post_id,
             "images" => $uploaded_images,

@@ -129,6 +129,7 @@ class ChatController extends GetxController {
 
   void startNotificationPolling() {
     _notificationTimer?.cancel();
+    checkNotifications();
     _notificationTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       checkNotifications();
     });
@@ -146,17 +147,44 @@ class ChatController extends GetxController {
 
       if (response.data['success'] == true) {
         final List data = response.data['data'] ?? [];
-        for (var notif in data) {
-          if (notif['type'] == 'follow' || notif['type'] == 'gift') {
-            Get.snackbar(
-              notif['title'] ?? 'Notification',
-              notif['body'] ?? 'You have a new update!',
-              snackPosition: SnackPosition.TOP,
-              backgroundColor: Colors.pink,
-              colorText: Colors.white,
-              duration: const Duration(seconds: 4),
-            );
+        final latestAccountStatusIndex = data.indexWhere(
+          (notification) =>
+              notification['type'] == 'account_locked' ||
+              notification['type'] == 'account_unlocked',
+        );
+        for (var index = 0; index < data.length; index++) {
+          final notif = data[index];
+          final type = notif['type']?.toString();
+          final isAccountWarning = type == 'account_warning';
+          final isAccountLocked = type == 'account_locked';
+          final isAccountUnlocked = type == 'account_unlocked';
+          if ((isAccountLocked || isAccountUnlocked)
+              && index != latestAccountStatusIndex) {
+            continue;
           }
+          if (!['follow', 'gift'].contains(type)
+              && !isAccountWarning
+              && !isAccountLocked
+              && !isAccountUnlocked) {
+            continue;
+          }
+
+          Get.snackbar(
+            notif['title']?.toString() ?? 'Notification',
+            notif['body']?.toString() ?? 'You have a new update!',
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: isAccountLocked
+                ? Colors.red.shade800
+                : isAccountWarning
+                ? Colors.orange.shade800
+                : isAccountUnlocked
+                ? Colors.green.shade700
+                : Colors.pink,
+            colorText: Colors.white,
+            duration: isAccountWarning || isAccountLocked || isAccountUnlocked
+                ? const Duration(seconds: 9)
+                : const Duration(seconds: 4),
+          );
         }
         if (data.isNotEmpty) {
           fetchConversations();

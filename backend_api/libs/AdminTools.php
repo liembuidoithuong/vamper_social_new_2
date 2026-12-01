@@ -33,6 +33,46 @@ function adminColumnExists(PDO $db, string $table, string $column): bool
     return (bool)$stmt->fetchColumn();
 }
 
+function ensureUserNotificationsTable(PDO $db): void
+{
+    if (adminTableExists($db, 'notifications')) {
+        return;
+    }
+
+    $db->exec("CREATE TABLE IF NOT EXISTS notifications (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        sender_id INT NULL,
+        type VARCHAR(50) NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        body TEXT NOT NULL,
+        is_read INT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}
+
+function createUserNotification(
+    PDO $db,
+    int $userId,
+    ?int $senderId,
+    string $type,
+    string $title,
+    string $body
+): void {
+    $stmt = $db->prepare(
+        'INSERT INTO notifications (user_id, sender_id, type, title, body, is_read, created_at)
+         VALUES (:user_id, :sender_id, :type, :title, :body, 0, UTC_TIMESTAMP())'
+    );
+    $stmt->execute([
+        ':user_id' => $userId,
+        ':sender_id' => $senderId,
+        ':type' => $type,
+        ':title' => $title,
+        ':body' => $body,
+    ]);
+}
+
 function ensureAdminToolsSchema(PDO $db): void
 {
     if (!adminTableExists($db, 'reports')) {
@@ -60,6 +100,7 @@ function ensureAdminToolsSchema(PDO $db): void
     ensureAdminAuthorizationSchema($db);
     ensureAdminAuditTable($db);
     ensureVpcLedgerTable($db);
+    ensureUserNotificationsTable($db);
 
     ensureShopActiveColumn($db);
 
@@ -194,8 +235,8 @@ function recordVpcLedger(
 function adminRolePermissions(string $role): array
 {
     return match ($role) {
-        'super_admin' => ['dashboard', 'users', 'reports', 'finance', 'shop', 'admins', 'audit', 'parties', 'party_monitoring', 'devices', 'settings'],
-        'moderator' => ['dashboard', 'users', 'reports', 'parties'],
+        'super_admin' => ['dashboard', 'users', 'reports', 'finance', 'shop', 'admins', 'audit', 'parties', 'party_monitoring', 'devices', 'settings', 'ai_moderation'],
+        'moderator' => ['dashboard', 'users', 'reports', 'parties', 'ai_moderation'],
         'finance' => ['dashboard', 'finance'],
         'support' => ['dashboard', 'users'],
         default => [],

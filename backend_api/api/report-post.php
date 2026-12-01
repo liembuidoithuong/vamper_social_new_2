@@ -1,6 +1,8 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/AiModeration.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -22,6 +24,23 @@ if (empty($user_id) || empty($post_id) || empty($reason)) {
 }
 
 try {
+    $authenticatedUserId = authenticateApiUser($db);
+    if ($authenticatedUserId !== (int)$user_id) {
+        http_response_code(403);
+        echo json_encode([
+            "success" => false,
+            "message" => "You can only submit reports for your own account."
+        ]);
+        exit();
+    }
+    $targetPost = $db->prepare('SELECT 1 FROM posts WHERE id = :id LIMIT 1');
+    $targetPost->execute([':id' => (int)$post_id]);
+    if (!$targetPost->fetchColumn()) {
+        http_response_code(404);
+        echo json_encode(["success" => false, "message" => "The reported post was not found."]);
+        exit();
+    }
+
     // Auto-create reports table if not exists
     $db->exec("CREATE TABLE IF NOT EXISTS reports (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -40,11 +59,12 @@ try {
 
     $stmt = $db->prepare($query);
     $stmt->execute([
-        ':reporter_id' => $user_id,
+        ':reporter_id' => $authenticatedUserId,
         ':target_id' => $post_id,
         ':reason' => $reason,
         ':description' => $description
     ]);
+    enqueueAiModeration($db, 'report', (int)$db->lastInsertId());
 
     http_response_code(200);
     echo json_encode([

@@ -395,7 +395,8 @@ function aiModerationRequest(PDO $db, array $settings, array $context): array
             $contents[] = ['inline_data' => ['mime_type' => $image['mime'], 'data' => $image['data']]];
         }
         $url = rtrim($endpoint, '/') . '/' . rawurlencode((string)$settings['model'])
-            . ':generateContent?key=' . rawurlencode($apiKey);
+            . ':generateContent';
+        $headers[] = 'x-goog-api-key: ' . $apiKey;
         $body = [
             'contents' => [['role' => 'user', 'parts' => $contents]],
             'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0],

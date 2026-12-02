@@ -1,54 +1,130 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/../libs/ApiAuth.php';
+require_once __DIR__ . '/../libs/AiModeration.php';
 
 $database = new Database();
 $db = $database->getConnection();
+$data = json_decode(file_get_contents('php://input'));
 
-$data = json_decode(file_get_contents("php://input"));
-
-if (empty($data->user_id) || empty($data->post_id) || empty($data->comment)) {
+if (!is_object($data)) {
     http_response_code(400);
-    echo json_encode(["success" => false, "message" => "Incomplete data."]);
+    echo json_encode(['success' => false, 'message' => 'Invalid comment data.']);
     exit;
 }
 
-$parent_id = isset($data->parent_id) ? $data->parent_id : null;
-
 try {
-    // 1. Insert comment
-    $query = "INSERT INTO post_comments (post_id, user_id, parent_id, comment) VALUES (:p, :u, :parent, :c)";
-    $stmt = $db->prepare($query);
-    $stmt->bindParam(':p', $data->post_id);
-    $stmt->bindParam(':u', $data->user_id);
-    $stmt->bindParam(':parent', $parent_id);
-    $stmt->bindParam(':c', $data->comment);
-
-    if ($stmt->execute()) {
-        $comment_id = $db->lastInsertId();
-
-        // 2. Fetch the newly created comment with author info
-        $query_new = "SELECT c.*, u.full_name as author_name, u.profile_photo as author_photo
-                      FROM post_comments c
-                      JOIN users u ON c.user_id = u.id
-                      WHERE c.id = :id";
-        $stmt_new = $db->prepare($query_new);
-        $stmt_new->bindParam(':id', $comment_id);
-        $stmt_new->execute();
-        $new_comment = $stmt_new->fetch(PDO::FETCH_ASSOC);
-
-        http_response_code(201);
-        echo json_encode([
-            "success" => true,
-            "message" => "Comment added.",
-            "data" => $new_comment
-        ]);
-    } else {
-        throw new Exception("Failed to insert comment.");
+    $userId = authenticateApiUser($db);
+    $moderationEnabled = aiModerationSettings($db)['enabled'];
+    $requestedUserId = filter_var($data->user_id ?? null, FILTER_VALIDATE_INT);
+    $postId = filter_var($data->post_id ?? null, FILTER_VALIDATE_INT);
+    $comment = is_string($data->comment ?? null) ? trim($data->comment) : '';
+    $parentId = null;
+    if (isset($data->parent_id)) {
+        $parentId = filter_var($data->parent_id, FILTER_VALIDATE_INT);
     }
 
-} catch (Exception $e) {
+    if (
+        !$requestedUserId
+        || $requestedUserId !== $userId
+        || !$postId
+        || $comment === ''
+        || mb_strlen($comment) > 2000
+        || (isset($data->parent_id) && !$parentId)
+    ) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'Comment data is invalid.']);
+        exit;
+    }
+
+    $post = $db->prepare('SELECT id FROM posts WHERE id = :id AND status = 1 LIMIT 1');
+    $post->execute([':id' => $postId]);
+    if (!$post->fetchColumn()) {
+        http_response_code(404);
+        echo json_encode(['success' => false, 'message' => 'Post is unavailable for comments.']);
+        exit;
+    }
+
+    if ($parentId !== null) {
+        $parent = $db->prepare(
+            "SELECT c.id
+             FROM post_comments c
+             LEFT JOIN ai_moderation_jobs moderation
+               ON moderation.target_type = 'comment' AND moderation.target_id = c.id
+             WHERE c.id = :parent_id AND c.post_id = :post_id
+               AND (moderation.id IS NULL OR moderation.status IN ('approved', 'approved_by_admin'))
+             LIMIT 1"
+        );
+        $parent->execute([':parent_id' => $parentId, ':post_id' => $postId]);
+        if (!$parent->fetchColumn()) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Reply target is unavailable.']);
+            exit;
+        }
+    }
+
+    $db->beginTransaction();
+    $insert = $db->prepare(
+        'INSERT INTO post_comments (post_id, user_id, parent_id, comment)
+         VALUES (:post_id, :user_id, :parent_id, :comment)'
+    );
+    $insert->execute([
+        ':post_id' => $postId,
+        ':user_id' => $userId,
+        ':parent_id' => $parentId,
+        ':comment' => $comment,
+    ]);
+    $commentId = (int)$db->lastInsertId();
+
+    $moderationPending = false;
+    if ($moderationEnabled) {
+        enqueueAiModeration($db, 'comment', $commentId);
+        $job = $db->prepare(
+            "SELECT 1 FROM ai_moderation_jobs
+             WHERE target_type = 'comment' AND target_id = :target_id
+             LIMIT 1"
+        );
+        $job->execute([':target_id' => $commentId]);
+        $moderationPending = (bool)$job->fetchColumn();
+    }
+    $db->commit();
+
+    if ($moderationPending) {
+        http_response_code(202);
+        echo json_encode([
+            'success' => true,
+            'message' => 'Comment submitted for moderation.',
+            'data' => ['id' => $commentId, 'moderation_pending' => true],
+        ]);
+        exit;
+    }
+
+    $newComment = $db->prepare(
+        'SELECT c.*, u.full_name AS author_name, u.profile_photo AS author_photo
+         FROM post_comments c
+         JOIN users u ON u.id = c.user_id
+         WHERE c.id = :id'
+    );
+    $newComment->execute([':id' => $commentId]);
+    http_response_code(201);
+    echo json_encode([
+        'success' => true,
+        'message' => 'Comment added.',
+        'data' => $newComment->fetch(PDO::FETCH_ASSOC),
+    ]);
+} catch (DomainException $error) {
+    if ($db->inTransaction()) {
+        $db->rollBack();
+    }
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => $error->getMessage()]);
+} catch (Throwable $error) {
+    if ($db->inTransaction()) {
+        $db->rollBack();
+    }
+    error_log('Comment creation failed: ' . $error->getMessage());
     http_response_code(500);
-    echo json_encode(["success" => false, "message" => "Database error: " . $e->getMessage()]);
+    echo json_encode(['success' => false, 'message' => 'Unable to add comment.']);
 }
 ?>

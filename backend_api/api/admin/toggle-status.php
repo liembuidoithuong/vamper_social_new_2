@@ -64,12 +64,12 @@ try {
         $targetId,
         (int)$adminId,
         $isUnlock ? 'account_unlocked' : 'account_locked',
-        $isUnlock ? 'Tài khoản đã được mở khóa' : 'Tài khoản đã bị khóa',
+        $isUnlock ? 'Account restored' : 'Account locked',
         ($isUnlock
-            ? 'Tài khoản của bạn đã được mở khóa.'
-            : 'Tài khoản của bạn đã bị khóa.')
-            . ' Lý do: ' . $reason
-            . ($isUnlock ? '' : ' Nếu bạn cho rằng đây là nhầm lẫn, vui lòng liên hệ bộ phận hỗ trợ.')
+            ? 'Your account has been restored.'
+            : 'Your account has been locked.')
+            . ' Reason: ' . $reason
+            . ($isUnlock ? '' : ' If you believe this is a mistake, please contact support.')
     );
     writeAdminAudit($db, (int)$adminId, $isUnlock ? 'user_unblocked' : 'user_blocked', 'user', $targetId, ['reason' => $reason]);
     $db->commit();

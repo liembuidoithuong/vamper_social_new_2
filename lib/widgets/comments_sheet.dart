@@ -192,6 +192,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
                   child: TextField(
                     controller: _commentController,
                     focusNode: _focusNode,
+                    maxLength: 2000,
                     decoration: InputDecoration(
                       hintText: 'Write a comment...',
                       border: OutlineInputBorder(

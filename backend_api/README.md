@@ -90,12 +90,14 @@ custom endpoints use the OpenAI-compatible format. Other native APIs require
 a provider adapter; there is no universal wire protocol for every AI service.
 Select a model that supports image input to moderate uploaded images.
 
-AI is off by default. When enabled, new posts are held out of the public feed
-until moderation finishes. Scores at or above the configured review threshold
-stay hidden for admin review; scores at or above the auto-hide threshold are
-automatically hidden. Lower-risk posts are published. AI classifies reports
-and supplies context for review but does not resolve reports or ban accounts.
-Admins can approve/hide posts, inspect explanations, retry failed jobs, and
+AI is off by default. When enabled, new posts and comments are held out of
+public view until moderation finishes. Scores at or above the configured
+review threshold stay hidden for admin review; scores at or above the
+auto-hide threshold are automatically hidden. Lower-risk content is published.
+Authors are notified when comments are held or hidden; auto-hidden comments
+also generate an account warning, but AI never bans accounts. User-facing
+moderation notifications are in English. Admins can
+approve/hide posts and comments, inspect explanations, retry failed jobs, and
 continue handling reports through the existing report queue. Recent post text
 and account signals are included to help identify spam patterns; report counts
 are signals only, not proof.
@@ -111,17 +113,17 @@ VAMPER_AI_ENCRYPTION_KEY=<base64 output of openssl rand -base64 32>
 Changing or losing this key makes existing encrypted provider credentials
 unreadable; configure the key consistently on all hosts before saving API
 credentials. Provider endpoints must use HTTPS and resolve to public IP
-addresses. The worker sends post text and local uploaded images (up to four
-images, 5 MB each) to the selected provider. Obtain appropriate privacy notice
-and consent and review the provider's data retention terms before enabling
-external analysis.
+addresses. The worker sends post/comment text and relevant context to the
+selected provider; post images may also be sent (up to four images, 5 MB each).
+Obtain appropriate privacy notice and consent and review the provider's data
+retention terms before enabling external analysis.
 For a private-network/self-hosted OpenAI-compatible endpoint, the server
 operator may explicitly set `VAMPER_AI_ALLOW_PRIVATE_ENDPOINTS=1`; leave it
 unset for external providers. Only super admins can configure this endpoint.
 Use HTTPS with a valid certificate even on a private network.
 
-The PHP API does not perform slow model calls during post creation. Configure
-a server cron to process moderation jobs every minute, for example:
+The PHP API does not perform slow model calls during post or comment creation.
+Configure a server cron to process moderation jobs every minute, for example:
 
 ```text
 * * * * * cd /path/to/project && php backend_api/api/process-ai-moderation.php 20

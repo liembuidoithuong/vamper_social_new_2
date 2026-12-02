@@ -1,6 +1,7 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/AiModeration.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -22,6 +23,7 @@ if (empty($query_str)) {
 }
 
 try {
+    ensureAiModerationSchema($db);
     $like_term = "%$query_str%";
     $matching_users = [];
     $matching_posts = [];
@@ -54,7 +56,31 @@ try {
         $post_sql = "SELECT p.*, u.full_name, u.profile_photo,
                      frame.image_url AS active_profile_frame_code,
                      (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id) as likes_count,
-                     (SELECT COUNT(*) FROM post_comments WHERE post_id = p.id) as comments_count,
+                     (SELECT COUNT(*)
+                      FROM post_comments visible_comment
+                      LEFT JOIN ai_moderation_jobs comment_moderation
+                        ON comment_moderation.target_type = 'comment'
+                       AND comment_moderation.target_id = visible_comment.id
+                      WHERE visible_comment.post_id = p.id
+                        AND (
+                            comment_moderation.id IS NULL
+                            OR comment_moderation.status IN ('approved', 'approved_by_admin')
+                        )
+                        AND (
+                            visible_comment.parent_id IS NULL
+                            OR EXISTS (
+                                SELECT 1 FROM post_comments visible_parent
+                                LEFT JOIN ai_moderation_jobs parent_moderation
+                                  ON parent_moderation.target_type = 'comment'
+                                 AND parent_moderation.target_id = visible_parent.id
+                                WHERE visible_parent.id = visible_comment.parent_id
+                                  AND visible_parent.post_id = visible_comment.post_id
+                                  AND (
+                                      parent_moderation.id IS NULL
+                                      OR parent_moderation.status IN ('approved', 'approved_by_admin')
+                                  )
+                            )
+                        )) as comments_count,
                      (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id AND user_id = :curr_user) as is_liked
                      FROM posts p
                      JOIN users u ON p.user_id = u.id

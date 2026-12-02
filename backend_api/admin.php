@@ -363,7 +363,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $db->beginTransaction();
                 $jobQuery = $db->prepare(
-                    'SELECT id, target_type, target_id FROM ai_moderation_jobs WHERE id = :id FOR UPDATE'
+                    'SELECT id, target_type, target_id, status FROM ai_moderation_jobs WHERE id = :id FOR UPDATE'
                 );
                 $jobQuery->execute([':id' => $jobId]);
                 $job = $jobQuery->fetch(PDO::FETCH_ASSOC);
@@ -371,6 +371,9 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new DomainException('Không tìm thấy mục kiểm duyệt AI.');
                 }
                 if ($decision === 'retry') {
+                    if ($job['status'] !== 'failed') {
+                        throw new DomainException('Chỉ có thể chạy lại mục kiểm duyệt đã thất bại.');
+                    }
                     $db->prepare(
                         "UPDATE ai_moderation_jobs
                          SET status = 'queued', attempts = 0, last_error = NULL,
@@ -379,9 +382,39 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                          WHERE id = :id"
                     )->execute([':id' => $jobId]);
                     $jobStatus = 'retried';
-                } elseif ($job['target_type'] === 'post' && in_array($decision, ['approve', 'hide'], true)) {
-                    $db->prepare('UPDATE posts SET status = :status WHERE id = :id')
-                        ->execute([':status' => $decision === 'approve' ? 1 : 0, ':id' => (int)$job['target_id']]);
+                } elseif (
+                    in_array($job['target_type'], ['post', 'comment'], true)
+                    && in_array($decision, ['approve', 'hide'], true)
+                ) {
+                    if (in_array($job['status'], ['queued', 'processing'], true)) {
+                        throw new DomainException('Vui lòng đợi AI hoàn tất trước khi quyết định mục này.');
+                    }
+                    if ($job['target_type'] === 'post') {
+                        $db->prepare('UPDATE posts SET status = :status WHERE id = :id')
+                            ->execute([
+                                ':status' => $decision === 'approve' ? 1 : 0,
+                                ':id' => (int)$job['target_id'],
+                            ]);
+                    } else {
+                        $commentOwner = $db->prepare(
+                            'SELECT user_id FROM post_comments WHERE id = :id LIMIT 1 FOR UPDATE'
+                        );
+                        $commentOwner->execute([':id' => (int)$job['target_id']]);
+                        $commentUserId = $commentOwner->fetchColumn();
+                        if ($commentUserId === false) {
+                            throw new DomainException('Bình luận không còn tồn tại.');
+                        }
+                        createUserNotification(
+                            $db,
+                            (int)$commentUserId,
+                            (int)$_SESSION['admin_id'],
+                            $decision === 'approve' ? 'comment_moderation_approved' : 'account_warning',
+                            $decision === 'approve' ? 'Comment approved' : 'Comment warning',
+                            $decision === 'approve'
+                                ? 'An administrator approved your comment. It is now visible.'
+                                : 'An administrator reviewed your comment and confirmed it violates our Community Guidelines. It will remain hidden. Please follow the guidelines.'
+                        );
+                    }
                     $jobStatus = $decision === 'approve' ? 'approved_by_admin' : 'hidden_by_admin';
                 } elseif ($job['target_type'] === 'report' && $decision === 'reviewed') {
                     $jobStatus = 'reviewed';
@@ -686,12 +719,12 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $userId,
                     (int)$_SESSION['admin_id'],
                     $isUnlock ? 'account_unlocked' : 'account_locked',
-                    $isUnlock ? 'Tài khoản đã được mở khóa' : 'Tài khoản đã bị khóa',
+                    $isUnlock ? 'Account restored' : 'Account locked',
                     ($isUnlock
-                        ? 'Tài khoản của bạn đã được mở khóa.'
-                        : 'Tài khoản của bạn đã bị khóa.')
-                        . ' Lý do: ' . $reason
-                        . ($isUnlock ? '' : ' Nếu bạn cho rằng đây là nhầm lẫn, vui lòng liên hệ bộ phận hỗ trợ.')
+                        ? 'Your account has been restored.'
+                        : 'Your account has been locked.')
+                        . ' Reason: ' . $reason
+                        . ($isUnlock ? '' : ' If you believe this is a mistake, please contact support.')
                 );
                 writeAdminAudit(
                     $db,
@@ -735,10 +768,10 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $userId,
                     (int)$_SESSION['admin_id'],
                     'account_warning',
-                    'Cảnh báo về tài khoản',
-                    'Tài khoản của bạn đã nhận cảnh báo vi phạm chính sách. Lý do: '
+                    'Account warning',
+                    'Your account has received a Community Guidelines warning. Reason: '
                         . $reason
-                        . ' Vui lòng tuân thủ quy định cộng đồng để tránh bị hạn chế tài khoản.'
+                        . ' Please follow the guidelines to avoid account restrictions.'
                 );
                 writeAdminAudit(
                     $db,
@@ -2102,7 +2135,11 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     r.target_type AS report_target_type, r.target_id AS report_target_id,
                     report_target.content AS reported_post_content,
                     COALESCE(report_post_user.full_name, report_user.full_name) AS report_target_name,
-                    COALESCE(report_post_user.email, report_user.email) AS report_target_email
+                    COALESCE(report_post_user.email, report_user.email) AS report_target_email,
+                    moderated_comment.comment AS comment_text,
+                    comment_author.full_name AS comment_author_name,
+                    comment_author.email AS comment_author_email,
+                    comment_post.content AS comment_post_content
              FROM ai_moderation_jobs j
              LEFT JOIN posts p ON j.target_type = 'post' AND p.id = j.target_id
              LEFT JOIN users post_user ON post_user.id = p.user_id
@@ -2110,6 +2147,10 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
              LEFT JOIN posts report_target ON r.target_type = 'post' AND report_target.id = r.target_id
              LEFT JOIN users report_post_user ON report_post_user.id = report_target.user_id
              LEFT JOIN users report_user ON r.target_type = 'user' AND report_user.id = r.target_id
+             LEFT JOIN post_comments moderated_comment
+               ON j.target_type = 'comment' AND moderated_comment.id = j.target_id
+             LEFT JOIN users comment_author ON comment_author.id = moderated_comment.user_id
+             LEFT JOIN posts comment_post ON comment_post.id = moderated_comment.post_id
              WHERE j.status IN ('queued', 'processing', 'needs_review', 'auto_hidden', 'failed')
              ORDER BY j.risk_score DESC, j.created_at DESC
              LIMIT 100"
@@ -3583,7 +3624,8 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <h2 class="text-lg font-bold text-gray-800">Cấu hình AI moderation</h2>
                                 <p class="mt-1 text-sm text-gray-600">
                                     AI phân loại spam/scam, quấy rối/thù ghét, khỏa thân/tình dục, bạo lực và tự hại.
-                                    Bài đăng chờ AI sẽ bị ẩn khỏi feed; điểm cao tự ẩn, tài khoản không bị AI tự khóa.
+                                    Bài đăng và bình luận mới chờ AI sẽ chưa hiển thị công khai; điểm cao tự ẩn và gửi cảnh báo bình luận.
+                                    AI không tự khóa tài khoản.
                                 </p>
                             </div>
                             <div class="mb-5 rounded-lg <?= $aiEncryptionConfigured ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900' ?> p-3 text-sm">
@@ -3672,7 +3714,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <h2 class="text-lg font-bold text-gray-800">Hàng đợi và quyết định AI</h2>
                                 <p class="mt-1 text-sm text-gray-600">
                                     Để chạy nền, cấu hình cron trên máy chủ: <code>php backend_api/api/process-ai-moderation.php 20</code>
-                                    chạy định kỳ mỗi phút. Tố cáo được AI phân loại hỗ trợ; admin vẫn xử lý kết quả tại Quản Lý Tố Cáo.
+                                    chạy định kỳ mỗi phút. AI phân loại bài đăng, bình luận và tố cáo; admin vẫn quyết định kết quả cuối cùng.
                                 </p>
                             </div>
                             <div class="overflow-x-auto">
@@ -3689,23 +3731,36 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <tbody class="divide-y">
                                     <?php foreach ($aiJobs as $job):
                                         $isPostJob = $job['target_type'] === 'post';
+                                        $isCommentJob = $job['target_type'] === 'comment';
+                                        $jobLabel = $isPostJob ? 'Bài đăng' : ($isCommentJob ? 'Bình luận' : 'Tố cáo');
+                                        $jobAuthor = $isPostJob
+                                            ? (($job['post_author_name'] ?? 'Người dùng') . ' · ' . ($job['post_author_email'] ?? ''))
+                                            : ($isCommentJob
+                                                ? (($job['comment_author_name'] ?? 'Người dùng') . ' · ' . ($job['comment_author_email'] ?? ''))
+                                                : (($job['report_target_name'] ?? 'Đối tượng') . ' · ' . ($job['report_target_email'] ?? '')));
                                         $jobText = $isPostJob
                                             ? (string)($job['post_content'] ?? 'Bài đăng không còn tồn tại.')
-                                            : ('Tố cáo: ' . ($job['report_reason'] ?? 'Đã xóa')
-                                                . ' — ' . ($job['report_description'] ?? ''));
+                                            : ($isCommentJob
+                                                ? (string)($job['comment_text'] ?? 'Bình luận không còn tồn tại.')
+                                                : ('Tố cáo: ' . ($job['report_reason'] ?? 'Đã xóa')
+                                                    . ' — ' . ($job['report_description'] ?? ''))
+                                            );
                                         $jobCategories = json_decode((string)($job['categories_json'] ?? '[]'), true);
                                     ?>
                                         <tr class="align-top">
                                             <td class="p-3">
-                                                <span class="font-semibold"><?= $isPostJob ? 'Bài đăng' : 'Tố cáo' ?> #<?= (int)$job['target_id'] ?></span>
+                                                <span class="font-semibold"><?= htmlspecialchars($jobLabel) ?> #<?= (int)$job['target_id'] ?></span>
                                                 <div class="text-xs text-gray-500">
-                                                    <?= htmlspecialchars($isPostJob
-                                                        ? (($job['post_author_name'] ?? 'Người dùng') . ' · ' . ($job['post_author_email'] ?? ''))
-                                                        : (($job['report_target_name'] ?? 'Đối tượng') . ' · ' . ($job['report_target_email'] ?? ''))) ?>
+                                                    <?= htmlspecialchars($jobAuthor) ?>
                                                 </div>
                                             </td>
                                             <td class="max-w-lg whitespace-pre-wrap break-words p-3 text-xs">
                                                 <?= htmlspecialchars(mb_substr($jobText, 0, 1000)) ?>
+                                                <?php if ($isCommentJob && !empty($job['comment_post_content'])): ?>
+                                                    <div class="mt-2 border-l-2 border-gray-300 pl-2 text-gray-600">
+                                                        Bài đăng liên quan: <?= htmlspecialchars(mb_substr((string)$job['comment_post_content'], 0, 500)) ?>
+                                                    </div>
+                                                <?php endif; ?>
                                                 <?php if (!$isPostJob && !empty($job['reported_post_content'])): ?>
                                                     <div class="mt-2 border-l-2 border-gray-300 pl-2 text-gray-600">
                                                         Bài bị tố cáo: <?= htmlspecialchars(mb_substr((string)$job['reported_post_content'], 0, 500)) ?>
@@ -3728,7 +3783,15 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                             </td>
                                             <td class="p-3">
                                                 <div class="flex flex-wrap gap-2">
-                                                <?php foreach (($isPostJob ? ['approve' => 'Duyệt', 'hide' => 'Giữ ẩn'] : ['reviewed' => 'Đã xem tố cáo']) as $decision => $label): ?>
+                                                <?php
+                                                $canReviewResult = in_array($job['status'], ['needs_review', 'auto_hidden', 'failed'], true);
+                                                $decisions = $canReviewResult
+                                                    ? ($isPostJob || $isCommentJob
+                                                        ? ['approve' => 'Duyệt', 'hide' => 'Giữ ẩn']
+                                                        : ['reviewed' => 'Đã xem tố cáo'])
+                                                    : [];
+                                                foreach ($decisions as $decision => $label):
+                                                ?>
                                                     <form method="POST" onsubmit="return confirm('Xác nhận: <?= htmlspecialchars($label, ENT_QUOTES) ?>?');">
                                                         <input type="hidden" name="tab" value="ai_moderation">
                                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">

@@ -158,6 +158,8 @@ class ChatController extends GetxController {
           final isAccountWarning = type == 'account_warning';
           final isAccountLocked = type == 'account_locked';
           final isAccountUnlocked = type == 'account_unlocked';
+          final isCommentReview = type == 'comment_moderation_review';
+          final isCommentApproved = type == 'comment_moderation_approved';
           if ((isAccountLocked || isAccountUnlocked)
               && index != latestAccountStatusIndex) {
             continue;
@@ -165,7 +167,9 @@ class ChatController extends GetxController {
           if (!['follow', 'gift'].contains(type)
               && !isAccountWarning
               && !isAccountLocked
-              && !isAccountUnlocked) {
+              && !isAccountUnlocked
+              && !isCommentReview
+              && !isCommentApproved) {
             continue;
           }
 
@@ -177,11 +181,19 @@ class ChatController extends GetxController {
                 ? Colors.red.shade800
                 : isAccountWarning
                 ? Colors.orange.shade800
+                : isCommentReview
+                ? Colors.orange.shade800
                 : isAccountUnlocked
+                ? Colors.green.shade700
+                : isCommentApproved
                 ? Colors.green.shade700
                 : Colors.pink,
             colorText: Colors.white,
-            duration: isAccountWarning || isAccountLocked || isAccountUnlocked
+            duration: isAccountWarning
+                    || isAccountLocked
+                    || isAccountUnlocked
+                    || isCommentReview
+                    || isCommentApproved
                 ? const Duration(seconds: 9)
                 : const Duration(seconds: 4),
           );

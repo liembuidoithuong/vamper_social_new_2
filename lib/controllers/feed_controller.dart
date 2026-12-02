@@ -363,7 +363,20 @@ class FeedController extends GetxController {
       );
 
       if (response.data['success'] == true) {
-        final newComment = CommentModel.fromJson(response.data['data']);
+        final responseData = Map<String, dynamic>.from(response.data['data']);
+        if (responseData['moderation_pending'] == true) {
+          Get.snackbar(
+            'Comment under review',
+            'Your comment was submitted and is not public until moderation is complete.',
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: Colors.orange.shade800,
+            colorText: Colors.white,
+            duration: const Duration(seconds: 6),
+          );
+          return true;
+        }
+
+        final newComment = CommentModel.fromJson(responseData);
         activeComments.add(newComment);
         
         final postIndex = posts.indexWhere((p) => p.id == postId);

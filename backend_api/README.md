@@ -112,7 +112,11 @@ VAMPER_AI_ENCRYPTION_KEY=<base64 output of openssl rand -base64 32>
 
 Changing or losing this key makes existing encrypted provider credentials
 unreadable; configure the key consistently on all hosts before saving API
-credentials. Provider endpoints must use HTTPS and resolve to public IP
+credentials. The AI Kiểm Duyệt tab keeps a list of saved provider/model
+profiles; admins can activate, edit, or delete profiles there. Saving a model
+also makes it active. Existing single-model settings are migrated into the
+saved-model list automatically. An active model cannot be deleted while AI
+moderation is enabled. Provider endpoints must use HTTPS and resolve to public IP
 addresses. The worker sends post/comment text and relevant context to the
 selected provider; post images may also be sent (up to four images, 5 MB each).
 Obtain appropriate privacy notice and consent and review the provider's data

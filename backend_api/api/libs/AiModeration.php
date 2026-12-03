@@ -35,13 +35,11 @@ function ensureAiModerationSchema(PDO $db): void
         if ($statusLength > 0 && $statusLength < 32) {
             $db->exec('ALTER TABLE ai_moderation_jobs MODIFY status VARCHAR(32) NOT NULL DEFAULT \'queued\'');
         }
-        $db->exec('INSERT IGNORE INTO ai_moderation_settings (id) VALUES (1)');
-        $schemaReady = true;
-        return;
     }
 
     $db->exec("CREATE TABLE IF NOT EXISTS ai_moderation_settings (
         id TINYINT NOT NULL PRIMARY KEY,
+        active_model_id BIGINT UNSIGNED NULL,
         enabled TINYINT(1) NOT NULL DEFAULT 0,
         provider VARCHAR(32) NOT NULL DEFAULT 'openai_compatible',
         endpoint VARCHAR(2048) NULL,
@@ -51,7 +49,16 @@ function ensureAiModerationSchema(PDO $db): void
         review_threshold DECIMAL(4,3) NOT NULL DEFAULT 0.550,
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-    $schemaReady = true;
+    $hasActiveModelColumn = (int)$db->query(
+        "SELECT COUNT(*) FROM information_schema.columns
+         WHERE table_schema = DATABASE()
+           AND table_name = 'ai_moderation_settings'
+           AND column_name = 'active_model_id'"
+    )->fetchColumn() > 0;
+    if (!$hasActiveModelColumn) {
+        $db->exec('ALTER TABLE ai_moderation_settings ADD COLUMN active_model_id BIGINT UNSIGNED NULL AFTER id');
+    }
+
     $db->exec("INSERT IGNORE INTO ai_moderation_settings (id) VALUES (1)");
     $db->exec("CREATE TABLE IF NOT EXISTS ai_moderation_jobs (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -74,6 +81,46 @@ function ensureAiModerationSchema(PDO $db): void
         KEY idx_ai_moderation_status (status, created_at),
         KEY idx_ai_moderation_score (risk_score, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->exec("CREATE TABLE IF NOT EXISTS ai_moderation_models (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        provider VARCHAR(32) NOT NULL,
+        endpoint VARCHAR(2048) NULL,
+        model VARCHAR(120) NOT NULL,
+        api_key_encrypted TEXT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        KEY idx_ai_moderation_models_provider (provider, model)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $settings = $db->query(
+        'SELECT active_model_id, provider, endpoint, model, api_key_encrypted
+         FROM ai_moderation_settings WHERE id = 1'
+    )->fetch(PDO::FETCH_ASSOC);
+    if ($settings && $settings['active_model_id'] === null && !empty($settings['model'])) {
+        $stmt = $db->prepare(
+            'INSERT INTO ai_moderation_models (provider, endpoint, model, api_key_encrypted)
+             VALUES (:provider, :endpoint, :model, :api_key)'
+        );
+        $stmt->execute([
+            ':provider' => $settings['provider'],
+            ':endpoint' => $settings['endpoint'],
+            ':model' => $settings['model'],
+            ':api_key' => $settings['api_key_encrypted'],
+        ]);
+        $db->prepare('UPDATE ai_moderation_settings SET active_model_id = :model_id WHERE id = 1')
+            ->execute([':model_id' => $db->lastInsertId()]);
+    }
+
+    $schemaReady = true;
+}
+
+function aiModerationModels(PDO $db): array
+{
+    ensureAiModerationSchema($db);
+    return $db->query(
+        'SELECT id, provider, endpoint, model, api_key_encrypted, created_at, updated_at
+         FROM ai_moderation_models ORDER BY updated_at DESC, id DESC'
+    )->fetchAll(PDO::FETCH_ASSOC);
 }
 
 function aiModerationMasterKey(): string

@@ -248,7 +248,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $requiredPermission = match ($postAction) {
         'set_user_status', 'send_user_warning', 'create_user', 'edit_user', 'delete_user' => 'users',
         'save_device_policy', 'set_device_status' => 'devices',
-        'save_ai_moderation_settings' => 'settings',
+        'save_ai_moderation_settings', 'delete_ai_moderation_model', 'activate_ai_moderation_model' => 'settings',
         'review_ai_moderation' => 'ai_moderation',
         'adjust_coins', 'save_polygon_payment_settings', 'save_solana_payment_settings',
         'save_configured_crypto_method' => 'finance',
@@ -283,12 +283,16 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $endpoint = trim(is_string($_POST['ai_endpoint'] ?? null) ? $_POST['ai_endpoint'] : '');
         $model = trim(is_string($_POST['ai_model'] ?? null) ? $_POST['ai_model'] : '');
         $apiKey = trim(is_string($_POST['ai_api_key'] ?? null) ? $_POST['ai_api_key'] : '');
+        $profileId = ($_POST['ai_model_profile_id'] ?? '') === ''
+            ? null
+            : filter_var($_POST['ai_model_profile_id'], FILTER_VALIDATE_INT);
         $hideThreshold = filter_var($_POST['auto_hide_threshold'] ?? null, FILTER_VALIDATE_FLOAT);
         $reviewThreshold = filter_var($_POST['review_threshold'] ?? null, FILTER_VALIDATE_FLOAT);
         $currentAiSettings = aiModerationSettings($db);
 
         if (
             !in_array($enabled, [0, 1], true)
+            || ($profileId !== null && (!is_int($profileId) || $profileId < 1))
             || !in_array($provider, AI_MODERATION_PROVIDERS, true)
             || $model === '' || strlen($model) > 120
             || $hideThreshold === false || $hideThreshold <= 0 || $hideThreshold > 1
@@ -302,9 +306,22 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $resolvedEndpoint = aiModerationEndpoint($provider, $endpoint !== '' ? $endpoint : null);
                 aiModerationValidateEndpoint($resolvedEndpoint, $provider);
-                $encryptedKey = $apiKey !== ''
-                    ? aiModerationEncrypt($apiKey)
-                    : ($currentAiSettings['api_key_encrypted'] ?? null);
+                $profile = null;
+                if ($profileId !== null) {
+                    $profileStmt = $db->prepare('SELECT * FROM ai_moderation_models WHERE id = :id');
+                    $profileStmt->execute([':id' => $profileId]);
+                    $profile = $profileStmt->fetch(PDO::FETCH_ASSOC);
+                    if (!$profile) {
+                        throw new DomainException('Model đã chọn không còn tồn tại. Vui lòng tải lại trang.');
+                    }
+                }
+                $savedKey = $profile['api_key_encrypted'] ?? null;
+                if ($profileId === null
+                    && $provider === $currentAiSettings['provider']
+                    && !empty($currentAiSettings['api_key_encrypted'])) {
+                    $savedKey = $currentAiSettings['api_key_encrypted'];
+                }
+                $encryptedKey = $apiKey !== '' ? aiModerationEncrypt($apiKey) : $savedKey;
                 $plainKey = $apiKey !== ''
                     ? $apiKey
                     : aiModerationDecrypt($encryptedKey);
@@ -313,13 +330,40 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $db->beginTransaction();
+                if ($profileId === null) {
+                    $db->prepare(
+                        'INSERT INTO ai_moderation_models (provider, endpoint, model, api_key_encrypted)
+                         VALUES (:provider, :endpoint, :model, :api_key)'
+                    )->execute([
+                        ':provider' => $provider,
+                        ':endpoint' => $endpoint !== '' ? $endpoint : null,
+                        ':model' => $model,
+                        ':api_key' => $encryptedKey,
+                    ]);
+                    $profileId = (int)$db->lastInsertId();
+                } else {
+                    $db->prepare(
+                        'UPDATE ai_moderation_models
+                         SET provider = :provider, endpoint = :endpoint, model = :model,
+                             api_key_encrypted = :api_key
+                         WHERE id = :id'
+                    )->execute([
+                        ':provider' => $provider,
+                        ':endpoint' => $endpoint !== '' ? $endpoint : null,
+                        ':model' => $model,
+                        ':api_key' => $encryptedKey,
+                        ':id' => $profileId,
+                    ]);
+                }
                 $db->prepare(
                     'UPDATE ai_moderation_settings
-                     SET enabled = :enabled, provider = :provider, endpoint = :endpoint,
+                     SET active_model_id = :active_model_id, enabled = :enabled,
+                         provider = :provider, endpoint = :endpoint,
                          model = :model, api_key_encrypted = :api_key,
                          auto_hide_threshold = :hide_threshold, review_threshold = :review_threshold
                      WHERE id = 1'
                 )->execute([
+                    ':active_model_id' => $profileId,
                     ':enabled' => $enabled,
                     ':provider' => $provider,
                     ':endpoint' => $endpoint !== '' ? $endpoint : null,
@@ -338,6 +382,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         'enabled' => $enabled === 1,
                         'provider' => $provider,
                         'model' => $model,
+                        'model_profile_id' => $profileId,
                         'api_key_changed' => $apiKey !== '',
                     ]
                 );
@@ -352,6 +397,103 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($db->inTransaction()) $db->rollBack();
                 error_log('AI moderation configuration update failed: ' . $exception->getMessage());
                 $error = 'Không thể lưu cấu hình AI. Kiểm tra khóa mã hóa trên server và endpoint.';
+            }
+        }
+    } elseif ($postAction === 'activate_ai_moderation_model') {
+        $profileId = filter_var($_POST['ai_model_profile_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$profileId || $profileId < 1) {
+            $error = 'Model không hợp lệ.';
+        } else {
+            try {
+                $profileStmt = $db->prepare('SELECT * FROM ai_moderation_models WHERE id = :id');
+                $profileStmt->execute([':id' => $profileId]);
+                $profile = $profileStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$profile) {
+                    throw new DomainException('Model đã chọn không còn tồn tại.');
+                }
+                $settings = aiModerationSettings($db);
+                if (!empty($settings['enabled']) && !aiModerationDecrypt($profile['api_key_encrypted'])) {
+                    throw new DomainException('Model này chưa có API key nên không thể dùng khi AI đang bật.');
+                }
+                aiModerationValidateEndpoint(
+                    aiModerationEndpoint($profile['provider'], $profile['endpoint']),
+                    $profile['provider']
+                );
+                $db->beginTransaction();
+                $db->prepare(
+                    'UPDATE ai_moderation_settings
+                     SET active_model_id = :id, provider = :provider, endpoint = :endpoint,
+                         model = :model, api_key_encrypted = :api_key
+                     WHERE id = 1'
+                )->execute([
+                    ':id' => $profileId,
+                    ':provider' => $profile['provider'],
+                    ':endpoint' => $profile['endpoint'],
+                    ':model' => $profile['model'],
+                    ':api_key' => $profile['api_key_encrypted'],
+                ]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'ai_moderation_model_activated',
+                    'ai_moderation_model',
+                    $profileId,
+                    ['provider' => $profile['provider'], 'model' => $profile['model']]
+                );
+                $db->commit();
+                $success = 'Đã chuyển sang model AI đã chọn.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('AI moderation model activation failed: ' . $exception->getMessage());
+                $error = 'Không thể chuyển model AI. Kiểm tra endpoint và khóa mã hóa server.';
+            }
+        }
+    } elseif ($postAction === 'delete_ai_moderation_model') {
+        $profileId = filter_var($_POST['ai_model_profile_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$profileId || $profileId < 1) {
+            $error = 'Model không hợp lệ.';
+        } else {
+            try {
+                $profileStmt = $db->prepare('SELECT id, provider, model FROM ai_moderation_models WHERE id = :id');
+                $profileStmt->execute([':id' => $profileId]);
+                $profile = $profileStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$profile) {
+                    throw new DomainException('Model đã chọn không còn tồn tại.');
+                }
+                $settings = aiModerationSettings($db);
+                if ((int)$settings['active_model_id'] === $profileId && !empty($settings['enabled'])) {
+                    throw new DomainException('Không thể xóa model đang hoạt động khi AI moderation đang bật. Hãy chuyển model hoặc tắt AI trước.');
+                }
+                $db->beginTransaction();
+                $db->prepare('DELETE FROM ai_moderation_models WHERE id = :id')->execute([':id' => $profileId]);
+                if ((int)($settings['active_model_id'] ?? 0) === $profileId) {
+                    $db->exec(
+                        "UPDATE ai_moderation_settings
+                         SET active_model_id = NULL, enabled = 0, provider = 'openai_compatible',
+                             endpoint = NULL, model = NULL, api_key_encrypted = NULL
+                         WHERE id = 1"
+                    );
+                }
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'ai_moderation_model_deleted',
+                    'ai_moderation_model',
+                    $profileId,
+                    ['provider' => $profile['provider'], 'model' => $profile['model']]
+                );
+                $db->commit();
+                $success = 'Đã xóa model AI.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('AI moderation model deletion failed: ' . $exception->getMessage());
+                $error = 'Không thể xóa model AI.';
             }
         }
     } elseif ($postAction === 'review_ai_moderation') {
@@ -2126,8 +2268,22 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (RuntimeException) {
         $aiEncryptionConfigured = false;
     }
+    $aiModels = [];
+    $editingAiModel = null;
     $aiJobs = [];
     if ($tab === 'ai_moderation') {
+        $aiModels = aiModerationModels($db);
+        $requestedModelId = $_SERVER['REQUEST_METHOD'] === 'POST'
+            ? filter_var($_POST['ai_model_profile_id'] ?? null, FILTER_VALIDATE_INT)
+            : filter_var(adminQueryString('edit_ai_model'), FILTER_VALIDATE_INT);
+        if ($requestedModelId && $requestedModelId > 0) {
+            foreach ($aiModels as $savedModel) {
+                if ((int)$savedModel['id'] === $requestedModelId) {
+                    $editingAiModel = $savedModel;
+                    break;
+                }
+            }
+        }
         $aiJobs = $db->query(
             "SELECT j.*, p.content AS post_content, p.user_id AS post_author_id,
                     post_user.full_name AS post_author_name, post_user.email AS post_author_email,
@@ -3637,9 +3793,14 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <input type="hidden" name="tab" value="ai_moderation">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                 <input type="hidden" name="action" value="save_ai_moderation_settings">
+                                <input type="hidden" name="ai_model_profile_id" value="<?= (int)($editingAiModel['id'] ?? 0) ?: '' ?>">
+                                <?php
+                                $aiFormModel = $editingAiModel ?? $aiSettings;
+                                $aiFormProvider = $_POST['ai_provider'] ?? $aiFormModel['provider'];
+                                $aiFormKeyExists = !empty($aiFormModel['api_key_encrypted']);
+                                ?>
                                 <label class="text-sm font-medium">
                                     Provider
-                                    <?php $aiFormProvider = $_POST['ai_provider'] ?? $aiSettings['provider']; ?>
                                     <select name="ai_provider" class="mt-1 block w-full border rounded-lg px-3 py-2">
                                         <?php foreach ([
                                             'openai' => 'OpenAI',
@@ -3659,21 +3820,21 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 <label class="text-sm font-medium">
                                     Model ID
                                     <input name="ai_model" required maxlength="120"
-                                           value="<?= htmlspecialchars($_POST['ai_model'] ?? $aiSettings['model'] ?? '') ?>"
+                                           value="<?= htmlspecialchars($_POST['ai_model'] ?? $aiFormModel['model'] ?? '') ?>"
                                            placeholder="Model hỗ trợ ảnh nếu cần kiểm duyệt ảnh"
                                            class="mt-1 block w-full border rounded-lg px-3 py-2">
                                 </label>
                                 <label class="text-sm font-medium md:col-span-2">
                                     API endpoint (bắt buộc với Custom; provider native có endpoint mặc định)
                                     <input name="ai_endpoint" maxlength="2048"
-                                           value="<?= htmlspecialchars($_POST['ai_endpoint'] ?? $aiSettings['endpoint'] ?? '') ?>"
+                                           value="<?= htmlspecialchars($_POST['ai_endpoint'] ?? $aiFormModel['endpoint'] ?? '') ?>"
                                            placeholder="https://api.example.com/v1/chat/completions"
                                            class="mt-1 block w-full border rounded-lg px-3 py-2">
                                 </label>
                                 <label class="text-sm font-medium md:col-span-2">
                                     API key
                                     <input name="ai_api_key" type="password" maxlength="2000" autocomplete="new-password"
-                                           placeholder="<?= !empty($aiSettings['api_key_encrypted']) ? 'Đã lưu key mã hóa; để trống để giữ nguyên' : 'Nhập API key' ?>"
+                                           placeholder="<?= $aiFormKeyExists ? 'Đã lưu key mã hóa; để trống để giữ nguyên' : 'Nhập API key' ?>"
                                            class="mt-1 block w-full border rounded-lg px-3 py-2">
                                 </label>
                                 <label class="text-sm font-medium">
@@ -3701,12 +3862,85 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                         Nội dung tố cáo và một số tín hiệu tài khoản/bài đăng gần đây cũng được gửi để phân loại.
                                         Chỉ chọn model hỗ trợ vision nếu muốn kiểm duyệt ảnh. API key được mã hóa AES-256-GCM;
                                         không lưu lại giá trị key dạng đọc được.
+                                        <?= $editingAiModel ? 'Lưu sẽ cập nhật và chuyển sang model đang sửa.' : 'Lưu sẽ thêm model này vào danh sách và chuyển sang model đó.' ?>
                                     </p>
                                     <button class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
-                                        Lưu cấu hình
+                                        <?= $editingAiModel ? 'Cập nhật model' : 'Thêm model và lưu cấu hình' ?>
                                     </button>
                                 </div>
                             </form>
+
+                            <div class="mt-6 border-t pt-5">
+                                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <h3 class="font-semibold text-gray-800">Model AI đã lưu</h3>
+                                        <p class="text-sm text-gray-600">Có thể chuyển model, sửa cấu hình hoặc xóa model không còn dùng.</p>
+                                    </div>
+                                    <?php if ($editingAiModel): ?>
+                                        <a href="admin.php?tab=ai_moderation" class="text-sm font-semibold text-blue-700">Thêm model mới</a>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (!$aiModels): ?>
+                                    <p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Chưa có model nào được lưu.</p>
+                                <?php else: ?>
+                                    <div class="overflow-x-auto">
+                                        <table class="w-full min-w-[720px] text-left text-sm">
+                                            <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+                                                <tr>
+                                                    <th class="p-3">Provider / Model</th>
+                                                    <th class="p-3">Endpoint</th>
+                                                    <th class="p-3">API key</th>
+                                                    <th class="p-3">Trạng thái</th>
+                                                    <th class="p-3">Thao tác</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y">
+                                            <?php foreach ($aiModels as $savedModel):
+                                                $isActiveModel = (int)($aiSettings['active_model_id'] ?? 0) === (int)$savedModel['id'];
+                                            ?>
+                                                <tr class="align-top">
+                                                    <td class="p-3">
+                                                        <div class="font-semibold"><?= htmlspecialchars($savedModel['provider']) ?></div>
+                                                        <div class="text-gray-600"><?= htmlspecialchars($savedModel['model']) ?></div>
+                                                    </td>
+                                                    <td class="max-w-xs break-all p-3 text-xs text-gray-600">
+                                                        <?= htmlspecialchars($savedModel['endpoint'] ?: 'Endpoint mặc định của provider') ?>
+                                                    </td>
+                                                    <td class="p-3"><?= !empty($savedModel['api_key_encrypted']) ? 'Đã lưu mã hóa' : 'Chưa có' ?></td>
+                                                    <td class="p-3">
+                                                        <?= $isActiveModel
+                                                            ? '<span class="rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">Đang dùng</span>'
+                                                            : '<span class="text-gray-500">Đã lưu</span>' ?>
+                                                    </td>
+                                                    <td class="p-3">
+                                                        <div class="flex flex-wrap gap-2">
+                                                            <?php if (!$isActiveModel): ?>
+                                                                <form method="POST">
+                                                                    <input type="hidden" name="tab" value="ai_moderation">
+                                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                                    <input type="hidden" name="action" value="activate_ai_moderation_model">
+                                                                    <input type="hidden" name="ai_model_profile_id" value="<?= (int)$savedModel['id'] ?>">
+                                                                    <button class="rounded bg-green-700 px-2.5 py-1.5 text-xs font-semibold text-white">Dùng model</button>
+                                                                </form>
+                                                            <?php endif; ?>
+                                                            <a href="admin.php?tab=ai_moderation&amp;edit_ai_model=<?= (int)$savedModel['id'] ?>"
+                                                               class="rounded bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white">Sửa</a>
+                                                            <form method="POST" onsubmit="return confirm('Xóa model AI này?');">
+                                                                <input type="hidden" name="tab" value="ai_moderation">
+                                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                                <input type="hidden" name="action" value="delete_ai_moderation_model">
+                                                                <input type="hidden" name="ai_model_profile_id" value="<?= (int)$savedModel['id'] ?>">
+                                                                <button class="rounded bg-red-700 px-2.5 py-1.5 text-xs font-semibold text-white">Xóa</button>
+                                                            </form>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
                         </section>
 
                         <section class="bg-white rounded-xl shadow-sm border overflow-hidden">

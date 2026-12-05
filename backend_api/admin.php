@@ -136,6 +136,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $tab = $_SERVER['REQUEST_METHOD'] === 'POST' && is_string($_POST['tab'] ?? null)
     ? $_POST['tab']
     : adminQueryString('tab', 'users');
+$requestedAiSection = $_SERVER['REQUEST_METHOD'] === 'POST'
+    ? (is_string($_POST['ai_section'] ?? null) ? $_POST['ai_section'] : '')
+    : adminQueryString('ai_section', 'ai');
+$aiSection = in_array($requestedAiSection, ['ai', 'manual'], true)
+    ? $requestedAiSection
+    : 'ai';
+$requestedFilterPage = $_SERVER['REQUEST_METHOD'] === 'POST'
+    ? (is_string($_POST['ai_filter_page'] ?? null) ? $_POST['ai_filter_page'] : '1')
+    : adminQueryString('ai_filter_page', '1');
+$contentFilterPage = max(1, min(100000, (int)$requestedFilterPage));
+$contentFilterPageSize = 100;
+$contentFilterTotalPages = 1;
+$contentFilterTotal = 0;
 $search = trim(adminQueryString('search'));
 $page = min(100000, max(1, intval(adminQueryString('page', '1'))));
 $limit = 10;
@@ -2460,48 +2473,66 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $editingAiModel = null;
     $aiJobs = [];
     if ($tab === 'ai_moderation') {
-        $aiModels = aiModerationModels($db);
-        $contentFilterTerms = $db->query(
-            'SELECT id, term, created_at FROM content_filter_terms ORDER BY term'
-        )->fetchAll(PDO::FETCH_ASSOC);
-        $requestedModelId = $_SERVER['REQUEST_METHOD'] === 'POST'
-            ? filter_var($_POST['ai_model_profile_id'] ?? null, FILTER_VALIDATE_INT)
-            : filter_var(adminQueryString('edit_ai_model'), FILTER_VALIDATE_INT);
-        if ($requestedModelId && $requestedModelId > 0) {
-            foreach ($aiModels as $savedModel) {
-                if ((int)$savedModel['id'] === $requestedModelId) {
-                    $editingAiModel = $savedModel;
-                    break;
+        if ($aiSection === 'manual') {
+            $contentFilterTotal = (int)$db->query('SELECT COUNT(*) FROM content_filter_terms')->fetchColumn();
+            $contentFilterTotalPages = max(
+                1,
+                (int)ceil($contentFilterTotal / $contentFilterPageSize)
+            );
+            $contentFilterPage = min($contentFilterPage, $contentFilterTotalPages);
+            $contentFilterQuery = $db->prepare(
+                'SELECT id, term, created_at FROM content_filter_terms
+                 ORDER BY term LIMIT :limit OFFSET :offset'
+            );
+            $contentFilterQuery->bindValue(':limit', $contentFilterPageSize, PDO::PARAM_INT);
+            $contentFilterQuery->bindValue(
+                ':offset',
+                ($contentFilterPage - 1) * $contentFilterPageSize,
+                PDO::PARAM_INT
+            );
+            $contentFilterQuery->execute();
+            $contentFilterTerms = $contentFilterQuery->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $aiModels = aiModerationModels($db);
+            $requestedModelId = $_SERVER['REQUEST_METHOD'] === 'POST'
+                ? filter_var($_POST['ai_model_profile_id'] ?? null, FILTER_VALIDATE_INT)
+                : filter_var(adminQueryString('edit_ai_model'), FILTER_VALIDATE_INT);
+            if ($requestedModelId && $requestedModelId > 0) {
+                foreach ($aiModels as $savedModel) {
+                    if ((int)$savedModel['id'] === $requestedModelId) {
+                        $editingAiModel = $savedModel;
+                        break;
+                    }
                 }
             }
+            $aiJobs = $db->query(
+                "SELECT j.*, p.content AS post_content, p.user_id AS post_author_id,
+                        post_user.full_name AS post_author_name, post_user.email AS post_author_email,
+                        r.reason AS report_reason, r.description AS report_description,
+                        r.target_type AS report_target_type, r.target_id AS report_target_id,
+                        report_target.content AS reported_post_content,
+                        COALESCE(report_post_user.full_name, report_user.full_name) AS report_target_name,
+                        COALESCE(report_post_user.email, report_user.email) AS report_target_email,
+                        moderated_comment.comment AS comment_text,
+                        comment_author.full_name AS comment_author_name,
+                        comment_author.email AS comment_author_email,
+                        comment_post.content AS comment_post_content
+                 FROM ai_moderation_jobs j
+                 LEFT JOIN posts p ON j.target_type = 'post' AND p.id = j.target_id
+                 LEFT JOIN users post_user ON post_user.id = p.user_id
+                 LEFT JOIN reports r ON j.target_type = 'report' AND r.id = j.target_id
+                 LEFT JOIN posts report_target ON r.target_type = 'post' AND report_target.id = r.target_id
+                 LEFT JOIN users report_post_user ON report_post_user.id = report_target.user_id
+                 LEFT JOIN users report_user ON r.target_type = 'user' AND report_user.id = r.target_id
+                 LEFT JOIN post_comments moderated_comment
+                   ON j.target_type = 'comment' AND moderated_comment.id = j.target_id
+                 LEFT JOIN users comment_author ON comment_author.id = moderated_comment.user_id
+                 LEFT JOIN posts comment_post ON comment_post.id = moderated_comment.post_id
+                 WHERE j.status IN ('queued', 'processing', 'needs_review', 'auto_hidden', 'failed')
+                 ORDER BY j.risk_score DESC, j.created_at DESC
+                 LIMIT 100"
+            )->fetchAll(PDO::FETCH_ASSOC);
         }
-        $aiJobs = $db->query(
-            "SELECT j.*, p.content AS post_content, p.user_id AS post_author_id,
-                    post_user.full_name AS post_author_name, post_user.email AS post_author_email,
-                    r.reason AS report_reason, r.description AS report_description,
-                    r.target_type AS report_target_type, r.target_id AS report_target_id,
-                    report_target.content AS reported_post_content,
-                    COALESCE(report_post_user.full_name, report_user.full_name) AS report_target_name,
-                    COALESCE(report_post_user.email, report_user.email) AS report_target_email,
-                    moderated_comment.comment AS comment_text,
-                    comment_author.full_name AS comment_author_name,
-                    comment_author.email AS comment_author_email,
-                    comment_post.content AS comment_post_content
-             FROM ai_moderation_jobs j
-             LEFT JOIN posts p ON j.target_type = 'post' AND p.id = j.target_id
-             LEFT JOIN users post_user ON post_user.id = p.user_id
-             LEFT JOIN reports r ON j.target_type = 'report' AND r.id = j.target_id
-             LEFT JOIN posts report_target ON r.target_type = 'post' AND report_target.id = r.target_id
-             LEFT JOIN users report_post_user ON report_post_user.id = report_target.user_id
-             LEFT JOIN users report_user ON r.target_type = 'user' AND report_user.id = r.target_id
-             LEFT JOIN post_comments moderated_comment
-               ON j.target_type = 'comment' AND moderated_comment.id = j.target_id
-             LEFT JOIN users comment_author ON comment_author.id = moderated_comment.user_id
-             LEFT JOIN posts comment_post ON comment_post.id = moderated_comment.post_id
-             WHERE j.status IN ('queued', 'processing', 'needs_review', 'auto_hidden', 'failed')
-             ORDER BY j.risk_score DESC, j.created_at DESC
-             LIMIT 100"
-        )->fetchAll(PDO::FETCH_ASSOC);
     }
     $deviceRows = [];
     $totalDevicePages = 1;
@@ -3966,6 +3997,17 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?php endif; ?>
                 <?php elseif ($tab === 'ai_moderation'): ?>
                     <div class="space-y-6">
+                        <nav class="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1.5 shadow-sm" aria-label="Các chế độ kiểm duyệt">
+                            <a href="admin.php?tab=ai_moderation&amp;ai_section=ai"
+                               class="rounded-lg px-4 py-2.5 text-sm font-semibold transition <?= $aiSection === 'ai' ? 'bg-red-500 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900' ?>">
+                                Kiểm duyệt AI
+                            </a>
+                            <a href="admin.php?tab=ai_moderation&amp;ai_section=manual"
+                               class="rounded-lg px-4 py-2.5 text-sm font-semibold transition <?= $aiSection === 'manual' ? 'bg-red-500 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900' ?>">
+                                Kiểm duyệt ngôn từ thủ công
+                            </a>
+                        </nav>
+                        <?php if ($aiSection === 'ai'): ?>
                         <section class="bg-white rounded-xl shadow-sm border p-5">
                             <div class="mb-4">
                                 <h2 class="text-lg font-bold text-gray-800">Cấu hình AI moderation</h2>
@@ -4171,6 +4213,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </form>
                         </section>
 
+                        <?php else: ?>
                         <section class="bg-white rounded-xl shadow-sm border p-5">
                             <div class="mb-4">
                                 <h2 class="text-lg font-bold text-gray-800">Từ khóa/cụm từ cấm toàn hệ thống</h2>
@@ -4181,6 +4224,8 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </div>
                             <form method="POST" class="mb-4 flex flex-wrap gap-2">
                                 <input type="hidden" name="tab" value="ai_moderation">
+                                <input type="hidden" name="ai_section" value="manual">
+                                <input type="hidden" name="ai_filter_page" value="<?= $contentFilterPage ?>">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                 <input type="hidden" name="action" value="add_content_filter_term">
                                 <input name="content_filter_term" required maxlength="120"
@@ -4190,6 +4235,8 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </form>
                             <form method="POST" enctype="multipart/form-data" class="mb-5 rounded-lg border border-dashed p-4">
                                 <input type="hidden" name="tab" value="ai_moderation">
+                                <input type="hidden" name="ai_section" value="manual">
+                                <input type="hidden" name="ai_filter_page" value="<?= $contentFilterPage ?>">
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                 <input type="hidden" name="action" value="import_content_filter_file">
                                 <label class="block text-sm font-semibold text-gray-800" for="content-filter-file">
@@ -4213,7 +4260,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             <?php if (!$contentFilterTerms): ?>
                                 <p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Chưa có từ khóa toàn hệ thống.</p>
                             <?php else: ?>
-                                <div class="overflow-x-auto">
+                                <div class="max-h-[60vh] overflow-auto">
                                     <table class="w-full min-w-[420px] text-left text-sm">
                                         <thead class="bg-gray-50 text-xs uppercase text-gray-500">
                                             <tr><th class="p-3">Từ/cụm từ</th><th class="p-3">Ngày thêm</th><th class="p-3">Thao tác</th></tr>
@@ -4226,6 +4273,8 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                                 <td class="p-3">
                                                     <form method="POST" onsubmit="return confirm('Xóa từ khóa này khỏi danh sách cấm?');">
                                                         <input type="hidden" name="tab" value="ai_moderation">
+                                                        <input type="hidden" name="ai_section" value="manual">
+                                                        <input type="hidden" name="ai_filter_page" value="<?= $contentFilterPage ?>">
                                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                                         <input type="hidden" name="action" value="delete_content_filter_term">
                                                         <input type="hidden" name="content_filter_term_id" value="<?= (int)$filterTerm['id'] ?>">
@@ -4238,8 +4287,32 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                     </table>
                                 </div>
                             <?php endif; ?>
+                            <?php if ($contentFilterTotalPages > 1): ?>
+                                <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                                    <p class="text-sm text-gray-600">
+                                        Trang <?= $contentFilterPage ?> / <?= $contentFilterTotalPages ?>
+                                        · <?= number_format($contentFilterTotal) ?> từ/cụm từ
+                                    </p>
+                                    <div class="flex gap-2">
+                                        <?php if ($contentFilterPage > 1): ?>
+                                            <a href="admin.php?tab=ai_moderation&amp;ai_section=manual&amp;ai_filter_page=<?= $contentFilterPage - 1 ?>"
+                                               class="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-gray-50">Trước</a>
+                                        <?php endif; ?>
+                                        <?php if ($contentFilterPage < $contentFilterTotalPages): ?>
+                                            <a href="admin.php?tab=ai_moderation&amp;ai_section=manual&amp;ai_filter_page=<?= $contentFilterPage + 1 ?>"
+                                               class="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-gray-50">Tiếp</a>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php elseif ($contentFilterTotal > 0): ?>
+                                <p class="mt-3 text-xs text-gray-500">
+                                    <?= number_format($contentFilterTotal) ?> từ/cụm từ trong danh sách.
+                                </p>
+                            <?php endif; ?>
                         </section>
 
+                        <?php endif; ?>
+                        <?php if ($aiSection === 'ai'): ?>
                         <section class="bg-white rounded-xl shadow-sm border overflow-hidden">
                             <div class="border-b p-5">
                                 <h2 class="text-lg font-bold text-gray-800">Hàng đợi và quyết định AI</h2>
@@ -4357,6 +4430,8 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                 </table>
                             </div>
                         </section>
+
+                        <?php endif; ?>
                     </div>
                 <?php elseif ($tab === 'settings'): ?>
                     <?php if ($adminRole === 'super_admin'): ?>

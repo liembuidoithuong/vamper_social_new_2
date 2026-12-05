@@ -108,12 +108,14 @@ Edited posts are hidden and re-enqueued while moderation is enabled.
 
 ### Text filters and local image checks
 
-The AI Kiểm Duyệt tab also manages system-wide blocked words/phrases. The API
-rejects matching comments and posts with HTTP 422, independently of whether
-paid-provider AI moderation is enabled. Users can maintain up to 50 personal
-terms in the post composer; those terms apply only to that user's posts. The
-Flutter checks are an immediate convenience, while the authenticated API is
-authoritative. Filter tables are created additively on first use.
+The AI Kiểm Duyệt page has separate **Kiểm duyệt AI** and **Kiểm duyệt ngôn từ
+thủ công** tabs. The manual tab manages system-wide blocked words/phrases and
+shows 100 terms per page. The API rejects matching comments and posts with HTTP
+422, independently of whether paid-provider AI moderation is enabled. Users can
+maintain up to 50 personal terms in the post composer; those terms apply only to
+that user's posts. The Flutter checks are an immediate convenience, while the
+authenticated API is authoritative. Filter tables are created additively on
+first use.
 
 Admins can import a newline-separated list into the system-wide filters from
 `.txt`, Word `.docx`, or text-based `.pdf`; imports merge with the existing list

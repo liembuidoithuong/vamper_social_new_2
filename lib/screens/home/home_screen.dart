@@ -742,8 +742,8 @@ class MessagesTab extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 48),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 48),
               child: Text(
                 'Match with someone to start chatting!'.tr,
                 textAlign: TextAlign.center,

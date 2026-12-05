@@ -30,20 +30,39 @@ class _CommentsSheetState extends State<CommentsSheet> {
   void initState() {
     super.initState();
     _feedController.fetchComments(widget.post.id);
+    _loadContentFilters();
   }
+
+  Future<void> _loadContentFilters() async {
+    await _feedController.fetchContentFilters();
+    if (mounted) setState(() {});
+  }
+
+  List<String> get _matchingBlockedTerms => _feedController
+      .matchingContentFilterTerms(
+        _commentController.text,
+        _feedController.globalContentFilterTerms,
+      );
 
   void _submitComment() async {
     final text = _commentController.text.trim();
     if (text.isEmpty) return;
+    if (_matchingBlockedTerms.isNotEmpty) {
+      Get.snackbar(
+        'Blocked text',
+        'Remove this blocked word or phrase: ${_matchingBlockedTerms.first}',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
 
-    _commentController.clear();
     final parentId = _replyingTo.value?.id;
-    _replyingTo.value = null;
-    _focusNode.unfocus();
-
     final success = await _feedController.addComment(widget.post.id, text, parentId: parentId);
     
     if (success) {
+      _commentController.clear();
+      _replyingTo.value = null;
+      _focusNode.unfocus();
       Future.delayed(const Duration(milliseconds: 100), () {
         if (_scrollController.hasClients) {
           _scrollController.animateTo(
@@ -53,6 +72,12 @@ class _CommentsSheetState extends State<CommentsSheet> {
           );
         }
       });
+    } else if (_feedController.lastContentError.value.isNotEmpty) {
+      Get.snackbar(
+        'Comment not sent',
+        _feedController.lastContentError.value,
+        snackPosition: SnackPosition.BOTTOM,
+      );
     }
   }
 
@@ -162,8 +187,11 @@ class _CommentsSheetState extends State<CommentsSheet> {
               color: Colors.white,
               boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -5))],
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
+                Row(
+                  children: [
                 GestureDetector(
                   onTap: () {
                     final userId = _authController.currentUser.value?.id;
@@ -193,6 +221,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
                     controller: _commentController,
                     focusNode: _focusNode,
                     maxLength: 2000,
+                    onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       hintText: 'Write a comment...',
                       border: OutlineInputBorder(
@@ -207,9 +236,24 @@ class _CommentsSheetState extends State<CommentsSheet> {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  onPressed: _submitComment,
+                  onPressed: _matchingBlockedTerms.isEmpty
+                      ? _submitComment
+                      : null,
                   icon: const Icon(Icons.send, color: AppColors.primary),
                 ),
+                  ],
+                ),
+                if (_matchingBlockedTerms.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6, left: 48),
+                      child: Text(
+                        'Blocked word or phrase: ${_matchingBlockedTerms.join(', ')}',
+                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -3,6 +3,7 @@ require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/../libs/ApiAuth.php';
 require_once __DIR__ . '/../libs/AiModeration.php';
+require_once __DIR__ . '/../libs/ContentFilters.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -37,6 +38,7 @@ try {
         echo json_encode(['success' => false, 'message' => 'Comment data is invalid.']);
         exit;
     }
+    assertContentAllowed($db, $userId, $comment);
 
     $post = $db->prepare('SELECT id FROM posts WHERE id = :id AND status = 1 LIMIT 1');
     $post->execute([':id' => $postId]);
@@ -113,6 +115,12 @@ try {
         'message' => 'Comment added.',
         'data' => $newComment->fetch(PDO::FETCH_ASSOC),
     ]);
+} catch (ContentPolicyViolationException $error) {
+    if ($db->inTransaction()) {
+        $db->rollBack();
+    }
+    http_response_code(422);
+    echo json_encode(['success' => false, 'message' => $error->getMessage()]);
 } catch (DomainException $error) {
     if ($db->inTransaction()) {
         $db->rollBack();

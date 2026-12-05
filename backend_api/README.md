@@ -101,6 +101,53 @@ approve/hide posts and comments, inspect explanations, retry failed jobs, and
 continue handling reports through the existing report queue. Recent post text
 and account signals are included to help identify spam patterns; report counts
 are signals only, not proof.
+The moderation policy is sent as a system instruction separately from the
+JSON-encoded user content and context. This reduces prompt-injection influence
+but cannot eliminate it; low-confidence results remain hidden for human review.
+Edited posts are hidden and re-enqueued while moderation is enabled.
+
+### Text filters and local image checks
+
+The AI Kiểm Duyệt tab also manages system-wide blocked words/phrases. The API
+rejects matching comments and posts with HTTP 422, independently of whether
+paid-provider AI moderation is enabled. Users can maintain up to 50 personal
+terms in the post composer; those terms apply only to that user's posts. The
+Flutter checks are an immediate convenience, while the authenticated API is
+authoritative. Filter tables are created additively on first use.
+
+Admins can import a newline-separated list into the system-wide filters from
+`.txt`, Word `.docx`, or text-based `.pdf`; imports merge with the existing list
+and skip duplicates. Each non-empty line must be 2–120 characters. A file is
+limited to 10 MB, 20,000 lines, and 10,000 unique terms. DOCX import needs the
+PHP DOM and ZipArchive extensions (or `unzip` on the API server). PDF import
+needs Poppler's `pdftotext` executable available to the PHP process. Scanned
+PDFs require OCR and are not supported. Older binary Word `.doc` files should
+be saved as `.docx` before importing.
+
+Optional image screening uses Ollama on the **same host as PHP**. Install
+Ollama there, start its service, and pull an image-capable model, for example:
+
+```text
+ollama serve
+ollama pull qwen2.5vl:3b
+```
+
+In the AI Kiểm Duyệt tab, enable local image checking and enter the installed
+model name. The API defaults to `http://127.0.0.1:11434`; if configured
+explicitly, `VAMPER_OLLAMA_URL` must still use HTTP loopback (`127.0.0.1` or
+`::1`). Do not expose Ollama to the public internet. If PHP runs on a different
+machine from Ollama, this loopback-only integration will not connect; run the
+service beside PHP instead. Once enabled, uploads and edits containing images
+are checked synchronously, and an image flagged as sensitive, an uncertain
+classification, or an unavailable model rejects the operation. This can take
+up to two minutes per image; leave the setting off until the model is installed
+and responding. Local model classifications are probabilistic and should not
+be treated as perfect detection.
+
+If the provider is unavailable, disable AI moderation in the admin tab to allow
+new comments to post without waiting for the worker. Existing queued comments
+remain hidden until processed or manually approved/hidden by an admin. Do not
+manually decide a job while its worker status is `processing`.
 
 Provider API keys are encrypted with AES-256-GCM in the database. Generate a
 dedicated 32-byte key and set its base64 value in the PHP-FPM/Apache environment
@@ -125,6 +172,12 @@ For a private-network/self-hosted OpenAI-compatible endpoint, the server
 operator may explicitly set `VAMPER_AI_ALLOW_PRIVATE_ENDPOINTS=1`; leave it
 unset for external providers. Only super admins can configure this endpoint.
 Use HTTPS with a valid certificate even on a private network.
+OpenAI-compatible integrations must accept `/v1/chat/completions` requests
+with system and user messages and return the moderation JSON in
+`choices[0].message.content`. A generic n8n webhook or native Ollama endpoint
+does not necessarily implement this contract; expose an authenticated HTTPS
+adapter that maps requests and responses. Do not expose an unauthenticated
+Ollama instance to the public internet.
 
 The PHP API does not perform slow model calls during post or comment creation.
 Configure a server cron to process moderation jobs every minute, for example:

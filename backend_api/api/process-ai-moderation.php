@@ -23,7 +23,7 @@ while ($processed < $limit) {
     $db->beginTransaction();
     try {
         $job = $db->query(
-            "SELECT id, target_type, target_id, attempts
+            "SELECT id, target_type, target_id, attempts, post_status_after_moderation
              FROM ai_moderation_jobs
              WHERE status = 'queued'
                 OR (status = 'processing' AND updated_at < UTC_TIMESTAMP() - INTERVAL 10 MINUTE)

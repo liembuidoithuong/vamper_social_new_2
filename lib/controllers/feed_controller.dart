@@ -25,11 +25,90 @@ class FeedController extends GetxController {
 
   final RxList<CommentModel> activeComments = <CommentModel>[].obs;
   final RxBool isCommentsLoading = false.obs;
+  final RxList<String> globalContentFilterTerms = <String>[].obs;
+  final RxList<String> personalPostFilterTerms = <String>[].obs;
+  final RxBool isLoadingContentFilters = false.obs;
+  final RxBool contentFiltersLoaded = false.obs;
+  final RxString lastContentError = ''.obs;
+  Future<void>? _contentFiltersRequest;
 
   @override
   void onInit() {
     super.onInit();
     fetchPosts(isRefresh: true);
+    fetchContentFilters();
+  }
+
+  Future<void> fetchContentFilters() {
+    if (contentFiltersLoaded.value) return Future<void>.value();
+    return _contentFiltersRequest ??= _loadContentFilters();
+  }
+
+  Future<void> _loadContentFilters() async {
+    try {
+      isLoadingContentFilters.value = true;
+      final response = await _apiService.get(ApiConstants.getContentFilters);
+      if (response.data['success'] == true) {
+        final data = Map<String, dynamic>.from(response.data['data']);
+        globalContentFilterTerms.assignAll(
+          (data['global_terms'] as List<dynamic>).whereType<String>(),
+        );
+        personalPostFilterTerms.assignAll(
+          (data['personal_post_terms'] as List<dynamic>).whereType<String>(),
+        );
+        contentFiltersLoaded.value = true;
+      }
+    } catch (e) {
+      lastContentError.value = e.toString();
+    } finally {
+      isLoadingContentFilters.value = false;
+      _contentFiltersRequest = null;
+    }
+  }
+
+  List<String> matchingContentFilterTerms(String text, Iterable<String> terms) {
+    final normalizedText = text.trim().toLowerCase().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+    return terms.where((term) {
+      final normalizedTerm = term.trim().toLowerCase().replaceAll(
+        RegExp(r'\s+'),
+        ' ',
+      );
+      if (normalizedTerm.isEmpty) return false;
+      final escapedTerm = RegExp.escape(normalizedTerm).replaceAll(' ', r'\s+');
+      return RegExp(
+        r'(?:^|[^\p{L}\p{N}_])' +
+            escapedTerm +
+            r'(?=$|[^\p{L}\p{N}_])',
+        caseSensitive: false,
+        unicode: true,
+      ).hasMatch(normalizedText);
+    }).toList();
+  }
+
+  Future<bool> savePersonalPostFilters(List<String> terms) async {
+    final userId = _authController.currentUser.value?.id;
+    if (userId == null) return false;
+    try {
+      final response = await _apiService.post(
+        ApiConstants.savePersonalPostFilters,
+        data: {'user_id': userId, 'terms': terms},
+      );
+      if (response.data['success'] == true) {
+        personalPostFilterTerms.assignAll(
+          (response.data['data']['personal_post_terms'] as List<dynamic>)
+              .whereType<String>(),
+        );
+        lastContentError.value = '';
+        return true;
+      }
+      return false;
+    } catch (e) {
+      lastContentError.value = e.toString();
+      return false;
+    }
   }
 
   Future<void> fetchPosts({bool isRefresh = false}) async {
@@ -112,8 +191,18 @@ class FeedController extends GetxController {
   Future<bool> createPost(String content, List<XFile> images, {List<Map<String, double>>? alignments}) async {
     try {
       isLoading.value = true;
+      lastContentError.value = '';
       final user = _authController.currentUser.value;
       if (user == null) return false;
+      final blockedTerms = matchingContentFilterTerms(
+        content,
+        [...globalContentFilterTerms, ...personalPostFilterTerms],
+      );
+      if (blockedTerms.isNotEmpty) {
+        lastContentError.value =
+            'Your post contains a blocked word or phrase: ${blockedTerms.first}';
+        return false;
+      }
 
       final formData = dio.FormData.fromMap({
         'user_id': user.id,
@@ -178,6 +267,7 @@ class FeedController extends GetxController {
       return false;
     } catch (e) {
       print('Error creating post: $e');
+      lastContentError.value = e.toString();
       return false;
     } finally {
       isLoading.value = false;
@@ -195,8 +285,21 @@ class FeedController extends GetxController {
   }) async {
     try {
       isLoading.value = true;
+      lastContentError.value = '';
       final userId = _authController.currentUser.value?.id;
       if (userId == null) return false;
+      final postIndex = posts.indexWhere((post) => post.id == postId);
+      final contentToCheck = content ??
+          (postIndex >= 0 ? posts[postIndex].content : '');
+      final blockedTerms = matchingContentFilterTerms(
+        contentToCheck,
+        [...globalContentFilterTerms, ...personalPostFilterTerms],
+      );
+      if (blockedTerms.isNotEmpty) {
+        lastContentError.value =
+            'Your post contains a blocked word or phrase: ${blockedTerms.first}';
+        return false;
+      }
 
       final formData = dio.FormData.fromMap({
         'user_id': userId,
@@ -230,6 +333,7 @@ class FeedController extends GetxController {
       return false;
     } catch (e) {
       print('Error updating post: $e');
+      lastContentError.value = e.toString();
       return false;
     } finally {
       isLoading.value = false;
@@ -352,6 +456,16 @@ class FeedController extends GetxController {
     if (user == null || text.trim().isEmpty) return false;
 
     try {
+      lastContentError.value = '';
+      final blockedTerms = matchingContentFilterTerms(
+        text,
+        globalContentFilterTerms,
+      );
+      if (blockedTerms.isNotEmpty) {
+        lastContentError.value =
+            'Your comment contains a blocked word or phrase: ${blockedTerms.first}';
+        return false;
+      }
       final response = await _apiService.post(
         ApiConstants.addComment,
         data: {
@@ -389,6 +503,7 @@ class FeedController extends GetxController {
       return false;
     } catch (e) {
       print('Error adding comment: $e');
+      lastContentError.value = e.toString();
       return false;
     }
   }

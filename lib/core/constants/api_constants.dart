@@ -46,6 +46,9 @@ class ApiConstants {
   static String get likePost => '$baseUrl/like-post.php';
   static String get deletePost => '$baseUrl/delete-post.php';
   static String get updatePost => '$baseUrl/update-post.php';
+  static String get getContentFilters => '$baseUrl/get-content-filters.php';
+  static String get savePersonalPostFilters =>
+      '$baseUrl/save-personal-post-filters.php';
 
   // Comments
   static String get getComments => '$baseUrl/get-comments.php';

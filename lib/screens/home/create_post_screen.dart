@@ -23,6 +23,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   final _contentController = TextEditingController();
   final FeedController _feedController = Get.find<FeedController>();
   final AuthController _authController = Get.find<AuthController>();
+  final _personalFilterController = TextEditingController();
   
   final List<XFile> _selectedNewImages = [];
   final List<Alignment> _newImageAlignments = [];
@@ -32,6 +33,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   final List<String> _deletedImageUrls = [];
 
   bool _isSubmitting = false;
+  List<String> _personalTerms = [];
+  bool _personalFiltersDirty = false;
 
   bool get isEditMode => widget.editPost != null;
 
@@ -42,6 +45,63 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       _contentController.text = widget.editPost!.content;
       _existingPhotos.addAll(widget.editPost!.photos);
     }
+    _loadContentFilters();
+  }
+
+  Future<void> _loadContentFilters() async {
+    await _feedController.fetchContentFilters();
+    if (!mounted) return;
+    setState(() {
+      _personalTerms = List<String>.from(
+        _feedController.personalPostFilterTerms,
+      );
+    });
+  }
+
+  List<String> get _matchingBlockedTerms => _feedController
+      .matchingContentFilterTerms(_contentController.text, [
+        ..._feedController.globalContentFilterTerms,
+        ..._personalTerms,
+      ]);
+
+  void _addPersonalTerm() {
+    final term = _personalFilterController.text.trim().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+    if (term.length < 2 || term.length > 120) {
+      Get.snackbar('Invalid filter', 'Each term must contain 2 to 120 characters.');
+      return;
+    }
+    if (_personalTerms.length >= 50) {
+      Get.snackbar('Limit reached', 'You can save up to 50 personal filter terms.');
+      return;
+    }
+    if (_personalTerms.any((item) => item.toLowerCase() == term.toLowerCase())) {
+      return;
+    }
+    setState(() {
+      _personalTerms.add(term);
+      _personalFiltersDirty = true;
+      _personalFilterController.clear();
+    });
+  }
+
+  Future<bool> _savePersonalTerms() async {
+    if (!_personalFiltersDirty) return true;
+    final saved = await _feedController.savePersonalPostFilters(_personalTerms);
+    if (!saved) {
+      Get.snackbar(
+        'Could not save filters',
+        _feedController.lastContentError.value.isEmpty
+            ? 'Please try again.'
+            : _feedController.lastContentError.value,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+    _personalFiltersDirty = false;
+    return true;
   }
 
   Future<void> _pickImages() async {
@@ -69,6 +129,14 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     setState(() => _isSubmitting = true);
 
     try {
+      if (!await _savePersonalTerms()) return;
+      if (_matchingBlockedTerms.isNotEmpty) {
+        Get.snackbar(
+          'Blocked text',
+          'Remove this blocked word or phrase: ${_matchingBlockedTerms.first}',
+        );
+        return;
+      }
       // Convert alignments and scales to JSON-friendly format
       final List<Map<String, double>> newAligns = [];
       for (int i = 0; i < _selectedNewImages.length; i++) {
@@ -120,7 +188,11 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       } else {
         Get.snackbar(
           'Error',
-          isEditMode ? 'Unable to update your moment. Please try again.' : 'Unable to share your moment. Please try again.',
+          _feedController.lastContentError.value.isNotEmpty
+              ? _feedController.lastContentError.value
+              : isEditMode
+                  ? 'Unable to update your moment. Please try again.'
+                  : 'Unable to share your moment. Please try again.',
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: AppColors.error,
           colorText: Colors.white,
@@ -132,13 +204,22 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   }
 
   @override
+  void dispose() {
+    _contentController.dispose();
+    _personalFilterController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(isEditMode ? 'Edit Moment' : 'Create Moment'),
         actions: [
           TextButton(
-            onPressed: _isSubmitting ? null : _handlePost,
+            onPressed: _isSubmitting || _matchingBlockedTerms.isNotEmpty
+                ? null
+                : _handlePost,
             child: _isSubmitting
                 ? const SizedBox(
                     width: 18,
@@ -188,11 +269,82 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             TextField(
               controller: _contentController,
               maxLines: 4,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 hintText: 'Share a moment... use #hashtags to trend!',
                 border: InputBorder.none,
               ),
             ),
+            if (_matchingBlockedTerms.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'This post contains blocked text: ${_matchingBlockedTerms.join(', ')}',
+                  style: const TextStyle(color: Colors.red, fontSize: 13),
+                ),
+              ),
+            const SizedBox(height: 12),
+            const Text(
+              'Your personal post filters',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Posts containing these words or phrases will be blocked for your account.',
+              style: TextStyle(fontSize: 12, color: AppColors.textLight),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _personalFilterController,
+                    maxLength: 120,
+                    decoration: const InputDecoration(
+                      hintText: 'Add a word or phrase',
+                      counterText: '',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _addPersonalTerm(),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _addPersonalTerm,
+                  icon: const Icon(Icons.add_circle_outline),
+                  tooltip: 'Add personal filter',
+                ),
+              ],
+            ),
+            if (_personalTerms.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                runSpacing: 0,
+                children: _personalTerms
+                    .map(
+                      (term) => InputChip(
+                        label: Text(term),
+                        onDeleted: () => setState(() {
+                          _personalTerms.remove(term);
+                          _personalFiltersDirty = true;
+                        }),
+                      ),
+                    )
+                    .toList(),
+              ),
+            if (_personalFiltersDirty)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () async {
+                    if (await _savePersonalTerms() && mounted) {
+                      setState(() {});
+                    }
+                  },
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Save filters'),
+                ),
+              ),
             const SizedBox(height: 20),
             
             if (_selectedNewImages.isNotEmpty || _existingPhotos.isNotEmpty)

@@ -5,6 +5,7 @@ require_once __DIR__ . '/api/libs/SolanaPayments.php';
 require_once __DIR__ . '/api/libs/ConfiguredCryptoPayments.php';
 require_once __DIR__ . '/api/libs/DeviceSecurity.php';
 require_once __DIR__ . '/api/libs/AiModeration.php';
+require_once __DIR__ . '/api/libs/ContentFilters.php';
 require_once __DIR__ . '/api/libs/LiveKit.php';
 
 function adminQueryString(string $key, string $default = ''): string
@@ -236,6 +237,7 @@ if ($isAdminLoggedIn) {
     ensureConfiguredCryptoSchema($db);
     ensureDeviceSecuritySchema($db);
     ensureAiModerationSchema($db);
+    ensureContentFilterSchema($db);
     $db->exec("CREATE TABLE IF NOT EXISTS settings (
         `key` VARCHAR(255) PRIMARY KEY,
         `value` TEXT NOT NULL
@@ -248,7 +250,9 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $requiredPermission = match ($postAction) {
         'set_user_status', 'send_user_warning', 'create_user', 'edit_user', 'delete_user' => 'users',
         'save_device_policy', 'set_device_status' => 'devices',
-        'save_ai_moderation_settings', 'delete_ai_moderation_model', 'activate_ai_moderation_model' => 'settings',
+        'save_ai_moderation_settings', 'delete_ai_moderation_model', 'activate_ai_moderation_model',
+        'save_local_vision_settings', 'add_content_filter_term', 'delete_content_filter_term',
+        'import_content_filter_file' => 'settings',
         'review_ai_moderation' => 'ai_moderation',
         'adjust_coins', 'save_polygon_payment_settings', 'save_solana_payment_settings',
         'save_configured_crypto_method' => 'finance',
@@ -277,6 +281,186 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!adminHasPermission($_SESSION['admin_role'], $requiredPermission)) {
         http_response_code(403);
         $error = 'Tài khoản của bạn không được cấp quyền cho thao tác này.';
+    } elseif ($postAction === 'add_content_filter_term') {
+        $term = trim(preg_replace('/\s+/u', ' ', $_POST['content_filter_term'] ?? '') ?? '');
+        if (mb_strlen($term, 'UTF-8') < 2 || mb_strlen($term, 'UTF-8') > 120) {
+            $error = 'Từ/cụm từ cấm phải dài từ 2 đến 120 ký tự.';
+        } else {
+            try {
+                $db->beginTransaction();
+                $insertTerm = $db->prepare(
+                    'INSERT INTO content_filter_terms (term, created_by) VALUES (:term, :admin_id)'
+                );
+                $insertTerm->execute([
+                    ':term' => $term,
+                    ':admin_id' => (int)$_SESSION['admin_id'],
+                ]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'content_filter_term_added',
+                    'content_filter_term',
+                    (int)$db->lastInsertId(),
+                    ['term' => $term]
+                );
+                $db->commit();
+                $success = 'Đã thêm từ khóa cấm.';
+            } catch (PDOException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                if ($exception->getCode() === '23000') {
+                    $error = 'Từ/cụm từ này đã có trong danh sách.';
+                } else {
+                    error_log('Content filter term insert failed: ' . $exception->getMessage());
+                    $error = 'Không thể thêm từ khóa cấm.';
+                }
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('Content filter term insert failed: ' . $exception->getMessage());
+                $error = 'Không thể thêm từ khóa cấm.';
+            }
+        }
+    } elseif ($postAction === 'import_content_filter_file') {
+        $upload = $_FILES['content_filter_file'] ?? null;
+        if (!is_array($upload) || !is_int($upload['error'] ?? null)) {
+            $error = 'Vui lòng chọn một tệp danh sách hợp lệ để nhập.';
+        } elseif ($upload['error'] !== UPLOAD_ERR_OK) {
+            $error = match ($upload['error']) {
+                UPLOAD_ERR_NO_FILE => 'Vui lòng chọn tệp danh sách cần nhập.',
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Tệp vượt giới hạn tải lên của PHP. Hãy tăng upload_max_filesize và post_max_size.',
+                default => 'Tải tệp lên thất bại. Vui lòng thử lại.',
+            };
+        } elseif (
+            !is_string($upload['tmp_name'] ?? null)
+            || !is_uploaded_file($upload['tmp_name'])
+        ) {
+            $error = 'Tệp tải lên không hợp lệ.';
+        } else {
+            $originalName = is_string($upload['name'] ?? null) ? $upload['name'] : '';
+            $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+            $fileSize = filesize($upload['tmp_name']);
+            if (!in_array($extension, ['txt', 'docx', 'pdf'], true)) {
+                $error = 'Chỉ hỗ trợ tệp .txt, .docx và .pdf.';
+            } elseif (!is_int($fileSize) || $fileSize < 1 || $fileSize > 10 * 1024 * 1024) {
+                $error = 'Tệp phải có dung lượng từ 1 byte đến 10 MB.';
+            } else {
+                $mimeType = (new finfo(FILEINFO_MIME_TYPE))->file($upload['tmp_name']);
+                $fileHeader = file_get_contents($upload['tmp_name'], false, null, 0, 5);
+                if (
+                    ($extension === 'pdf' && ($mimeType !== 'application/pdf' || $fileHeader !== '%PDF-'))
+                    || ($extension === 'docx' && (!is_string($fileHeader) || !str_starts_with($fileHeader, 'PK')))
+                    || ($extension === 'txt' && !in_array($mimeType, ['text/plain', 'application/octet-stream'], true))
+                ) {
+                    $error = 'Nội dung tệp không khớp với định dạng đã chọn.';
+                } else {
+                    try {
+                        $importText = contentFilterExtractImportText($upload['tmp_name'], $extension);
+                        $importTerms = parseContentFilterImportTerms($importText);
+                        $db->beginTransaction();
+                        $insertTerm = $db->prepare(
+                            'INSERT IGNORE INTO content_filter_terms (term, created_by)
+                             VALUES (:term, :admin_id)'
+                        );
+                        $insertedCount = 0;
+                        foreach ($importTerms as $term) {
+                            $insertTerm->execute([
+                                ':term' => $term,
+                                ':admin_id' => (int)$_SESSION['admin_id'],
+                            ]);
+                            $insertedCount += $insertTerm->rowCount();
+                        }
+                        writeAdminAudit(
+                            $db,
+                            (int)$_SESSION['admin_id'],
+                            'content_filter_terms_imported',
+                            'content_filter_terms',
+                            null,
+                            [
+                                'extension' => $extension,
+                                'inserted_count' => $insertedCount,
+                                'duplicate_count' => count($importTerms) - $insertedCount,
+                            ]
+                        );
+                        $db->commit();
+                        $success = sprintf(
+                            'Đã nhập %d từ/cụm từ mới; bỏ qua %d mục trùng lặp.',
+                            $insertedCount,
+                            count($importTerms) - $insertedCount
+                        );
+                    } catch (InvalidArgumentException $exception) {
+                        if ($db->inTransaction()) $db->rollBack();
+                        $error = $exception->getMessage();
+                    } catch (Throwable $exception) {
+                        if ($db->inTransaction()) $db->rollBack();
+                        error_log('Content filter file import failed: ' . $exception->getMessage());
+                        $error = 'Không thể đọc hoặc nhập tệp danh sách.';
+                    }
+                }
+            }
+        }
+    } elseif ($postAction === 'delete_content_filter_term') {
+        $termId = filter_var($_POST['content_filter_term_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$termId || $termId < 1) {
+            $error = 'Từ khóa cấm không hợp lệ.';
+        } else {
+            try {
+                $db->beginTransaction();
+                $termQuery = $db->prepare('SELECT term FROM content_filter_terms WHERE id = :id FOR UPDATE');
+                $termQuery->execute([':id' => $termId]);
+                $term = $termQuery->fetchColumn();
+                if (!is_string($term)) {
+                    throw new DomainException('Không tìm thấy từ khóa cấm.');
+                }
+                $db->prepare('DELETE FROM content_filter_terms WHERE id = :id')->execute([':id' => $termId]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'content_filter_term_deleted',
+                    'content_filter_term',
+                    $termId,
+                    ['term' => $term]
+                );
+                $db->commit();
+                $success = 'Đã xóa từ khóa cấm.';
+            } catch (DomainException $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) $db->rollBack();
+                error_log('Content filter term deletion failed: ' . $exception->getMessage());
+                $error = 'Không thể xóa từ khóa cấm.';
+            }
+        }
+    } elseif ($postAction === 'save_local_vision_settings') {
+        $enabled = filter_var($_POST['local_vision_enabled'] ?? null, FILTER_VALIDATE_INT);
+        $model = trim(is_string($_POST['local_vision_model'] ?? null) ? $_POST['local_vision_model'] : '');
+        if (!in_array($enabled, [0, 1], true) || strlen($model) > 120 || ($enabled === 1 && $model === '')) {
+            $error = 'Hãy chọn trạng thái và tên model Ollama hợp lệ.';
+        } else {
+            try {
+                $db->prepare(
+                    'UPDATE ai_moderation_settings
+                     SET local_vision_enabled = :enabled, local_vision_model = :model
+                     WHERE id = 1'
+                )->execute([
+                    ':enabled' => $enabled,
+                    ':model' => $model !== '' ? $model : null,
+                ]);
+                writeAdminAudit(
+                    $db,
+                    (int)$_SESSION['admin_id'],
+                    'local_image_moderation_settings_updated',
+                    'ai_moderation_settings',
+                    '1',
+                    ['enabled' => $enabled === 1, 'model' => $model]
+                );
+                $success = $enabled === 1
+                    ? 'Đã bật kiểm tra ảnh bằng Ollama local. Bài có ảnh sẽ bị từ chối nếu model báo nhạy cảm hoặc không thể kiểm tra.'
+                    : 'Đã tắt kiểm tra ảnh Ollama local.';
+            } catch (Throwable $exception) {
+                error_log('Local image moderation settings update failed: ' . $exception->getMessage());
+                $error = 'Không thể lưu cấu hình kiểm tra ảnh local.';
+            }
+        }
     } elseif ($postAction === 'save_ai_moderation_settings') {
         $enabled = filter_var($_POST['ai_enabled'] ?? null, FILTER_VALIDATE_INT);
         $provider = is_string($_POST['ai_provider'] ?? null) ? $_POST['ai_provider'] : '';
@@ -505,7 +689,8 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $db->beginTransaction();
                 $jobQuery = $db->prepare(
-                    'SELECT id, target_type, target_id, status FROM ai_moderation_jobs WHERE id = :id FOR UPDATE'
+                    'SELECT id, target_type, target_id, status, post_status_after_moderation
+                     FROM ai_moderation_jobs WHERE id = :id FOR UPDATE'
                 );
                 $jobQuery->execute([':id' => $jobId]);
                 $job = $jobQuery->fetch(PDO::FETCH_ASSOC);
@@ -528,13 +713,15 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     in_array($job['target_type'], ['post', 'comment'], true)
                     && in_array($decision, ['approve', 'hide'], true)
                 ) {
-                    if (in_array($job['status'], ['queued', 'processing'], true)) {
-                        throw new DomainException('Vui lòng đợi AI hoàn tất trước khi quyết định mục này.');
+                    if ($job['status'] === 'processing') {
+                        throw new DomainException('Mục này đang được worker xử lý. Hãy đợi worker dừng rồi tải lại trang.');
                     }
                     if ($job['target_type'] === 'post') {
                         $db->prepare('UPDATE posts SET status = :status WHERE id = :id')
                             ->execute([
-                                ':status' => $decision === 'approve' ? 1 : 0,
+                                ':status' => $decision === 'approve'
+                                    ? (int)($job['post_status_after_moderation'] ?? 1)
+                                    : 0,
                                 ':id' => (int)$job['target_id'],
                             ]);
                     } else {
@@ -2269,10 +2456,14 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $aiEncryptionConfigured = false;
     }
     $aiModels = [];
+    $contentFilterTerms = [];
     $editingAiModel = null;
     $aiJobs = [];
     if ($tab === 'ai_moderation') {
         $aiModels = aiModerationModels($db);
+        $contentFilterTerms = $db->query(
+            'SELECT id, term, created_at FROM content_filter_terms ORDER BY term'
+        )->fetchAll(PDO::FETCH_ASSOC);
         $requestedModelId = $_SERVER['REQUEST_METHOD'] === 'POST'
             ? filter_var($_POST['ai_model_profile_id'] ?? null, FILTER_VALIDATE_INT)
             : filter_var(adminQueryString('edit_ai_model'), FILTER_VALIDATE_INT);
@@ -3943,6 +4134,112 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                             </div>
                         </section>
 
+                        <section class="bg-white rounded-xl shadow-sm border p-5">
+                            <h2 class="text-lg font-bold text-gray-800">Kiểm tra ảnh nhạy cảm bằng Ollama local</h2>
+                            <p class="mt-1 text-sm text-gray-600">
+                                Ảnh được gửi tới Ollama đang chạy trên chính máy chủ (loopback), không gửi tới OpenAI/Gemini.
+                                Nếu bật mà Ollama/model không sẵn sàng hoặc kết quả không rõ, bài có ảnh sẽ bị từ chối an toàn.
+                            </p>
+                            <form method="POST" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <input type="hidden" name="tab" value="ai_moderation">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="action" value="save_local_vision_settings">
+                                <label class="text-sm font-medium">
+                                    Trạng thái nhận diện ảnh
+                                    <select name="local_vision_enabled" class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                        <option value="0" <?= empty($aiSettings['local_vision_enabled']) ? 'selected' : '' ?>>Tắt</option>
+                                        <option value="1" <?= !empty($aiSettings['local_vision_enabled']) ? 'selected' : '' ?>>Bật — từ chối ảnh nhạy cảm</option>
+                                    </select>
+                                </label>
+                                <label class="text-sm font-medium">
+                                    Tên model Ollama có hỗ trợ ảnh
+                                    <input name="local_vision_model" maxlength="120"
+                                           value="<?= htmlspecialchars($aiSettings['local_vision_model'] ?? '') ?>"
+                                           placeholder="Ví dụ: qwen2.5vl:3b"
+                                           class="mt-1 block w-full border rounded-lg px-3 py-2">
+                                </label>
+                                <div class="md:col-span-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+                                    Cài Ollama và model vision trên máy chủ API; mặc định backend gọi
+                                    <code>http://127.0.0.1:11434</code>. Hãy để endpoint chỉ lắng nghe loopback, không mở Ollama ra Internet.
+                                    Việc kiểm tra ảnh chạy đồng bộ lúc đăng/sửa bài và có thể mất thời gian.
+                                </div>
+                                <div class="md:col-span-2">
+                                    <button class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
+                                        Lưu cấu hình ảnh local
+                                    </button>
+                                </div>
+                            </form>
+                        </section>
+
+                        <section class="bg-white rounded-xl shadow-sm border p-5">
+                            <div class="mb-4">
+                                <h2 class="text-lg font-bold text-gray-800">Từ khóa/cụm từ cấm toàn hệ thống</h2>
+                                <p class="mt-1 text-sm text-gray-600">
+                                    Áp dụng phía server cho bình luận và bài viết. Từ được so khớp không phân biệt hoa/thường,
+                                    theo ranh giới từ/cụm từ để hạn chế chặn nhầm bên trong từ dài hơn.
+                                </p>
+                            </div>
+                            <form method="POST" class="mb-4 flex flex-wrap gap-2">
+                                <input type="hidden" name="tab" value="ai_moderation">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="action" value="add_content_filter_term">
+                                <input name="content_filter_term" required maxlength="120"
+                                       placeholder="Nhập từ hoặc cụm từ cần cấm"
+                                       class="min-w-[260px] flex-1 border rounded-lg px-3 py-2 text-sm">
+                                <button class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Thêm từ khóa</button>
+                            </form>
+                            <form method="POST" enctype="multipart/form-data" class="mb-5 rounded-lg border border-dashed p-4">
+                                <input type="hidden" name="tab" value="ai_moderation">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <input type="hidden" name="action" value="import_content_filter_file">
+                                <label class="block text-sm font-semibold text-gray-800" for="content-filter-file">
+                                    Nhập danh sách từ tệp
+                                </label>
+                                <p class="mt-1 text-xs text-gray-600">
+                                    Hỗ trợ TXT, Word DOCX và PDF có văn bản (không nhận PDF scan cần OCR).
+                                    Mỗi dòng là một từ hoặc cụm từ;
+                                    danh sách hiện có được giữ lại và mục trùng sẽ tự bỏ qua.
+                                    Tối đa 10 MB, 20.000 dòng và 10.000 mục khác nhau.
+                                </p>
+                                <div class="mt-3 flex flex-wrap items-center gap-3">
+                                    <input id="content-filter-file" name="content_filter_file" type="file"
+                                           accept=".txt,.docx,.pdf" required
+                                           class="block max-w-full text-sm text-gray-700">
+                                    <button class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white">
+                                        Nhập từ tệp
+                                    </button>
+                                </div>
+                            </form>
+                            <?php if (!$contentFilterTerms): ?>
+                                <p class="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Chưa có từ khóa toàn hệ thống.</p>
+                            <?php else: ?>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full min-w-[420px] text-left text-sm">
+                                        <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+                                            <tr><th class="p-3">Từ/cụm từ</th><th class="p-3">Ngày thêm</th><th class="p-3">Thao tác</th></tr>
+                                        </thead>
+                                        <tbody class="divide-y">
+                                        <?php foreach ($contentFilterTerms as $filterTerm): ?>
+                                            <tr>
+                                                <td class="p-3 font-medium"><?= htmlspecialchars($filterTerm['term']) ?></td>
+                                                <td class="p-3 text-gray-500"><?= htmlspecialchars($filterTerm['created_at']) ?></td>
+                                                <td class="p-3">
+                                                    <form method="POST" onsubmit="return confirm('Xóa từ khóa này khỏi danh sách cấm?');">
+                                                        <input type="hidden" name="tab" value="ai_moderation">
+                                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                        <input type="hidden" name="action" value="delete_content_filter_term">
+                                                        <input type="hidden" name="content_filter_term_id" value="<?= (int)$filterTerm['id'] ?>">
+                                                        <button class="rounded bg-red-700 px-2.5 py-1.5 text-xs font-semibold text-white">Xóa</button>
+                                                    </form>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php endif; ?>
+                        </section>
+
                         <section class="bg-white rounded-xl shadow-sm border overflow-hidden">
                             <div class="border-b p-5">
                                 <h2 class="text-lg font-bold text-gray-800">Hàng đợi và quyết định AI</h2>
@@ -4018,7 +4315,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                             <td class="p-3">
                                                 <div class="flex flex-wrap gap-2">
                                                 <?php
-                                                $canReviewResult = in_array($job['status'], ['needs_review', 'auto_hidden', 'failed'], true);
+                                                $canReviewResult = in_array($job['status'], ['queued', 'needs_review', 'auto_hidden', 'failed'], true);
                                                 $decisions = $canReviewResult
                                                     ? ($isPostJob || $isCommentJob
                                                         ? ['approve' => 'Duyệt', 'hide' => 'Giữ ẩn']
@@ -4026,7 +4323,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                                                     : [];
                                                 foreach ($decisions as $decision => $label):
                                                 ?>
-                                                    <form method="POST" onsubmit="return confirm('Xác nhận: <?= htmlspecialchars($label, ENT_QUOTES) ?>?');">
+                                                    <form method="POST" onsubmit="return confirm('Xác nhận: <?= htmlspecialchars($label, ENT_QUOTES) ?>?<?= $job['status'] === 'queued' ? ' Mục này chưa được AI kiểm duyệt.' : '' ?>');">
                                                         <input type="hidden" name="tab" value="ai_moderation">
                                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                                                         <input type="hidden" name="action" value="review_ai_moderation">

@@ -21,6 +21,7 @@ import '../discovery/search_screen.dart';
 import '../chat/conversations_screen.dart';
 import '../../controllers/chat_controller.dart';
 import '../../core/constants/api_constants.dart';
+import '../../l10n/app_localization.dart';
 import 'party_tab.dart';
 import '../wallet/store_screen.dart';
 import '../wallet/gift_collection_screen.dart';
@@ -272,21 +273,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _NavBarItem(
                     icon: Icons.explore_outlined,
                     activeIcon: Icons.explore,
-                    label: 'Discover',
+                    label: 'Discover'.tr,
                     isActive: _currentIndex == 0,
                     onTap: () => setState(() => _currentIndex = 0),
                   ),
                   _NavBarItem(
                     icon: Icons.favorite_border,
                     activeIcon: Icons.favorite,
-                    label: 'Matches',
+                    label: 'Matches'.tr,
                     isActive: _currentIndex == 1,
                     onTap: () => setState(() => _currentIndex = 1),
                   ),
                   _NavBarItem(
                     icon: Icons.celebration_outlined,
                     activeIcon: Icons.celebration,
-                    label: 'Party',
+                    label: 'Party'.tr,
                     isActive: _currentIndex == 2,
                     onTap: () => setState(() => _currentIndex = 2),
                   ),
@@ -294,7 +295,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     () => _NavBarItem(
                       icon: Icons.chat_bubble_outline,
                       activeIcon: Icons.chat_bubble,
-                      label: 'Messages',
+                      label: 'Messages'.tr,
                       isActive: _currentIndex == 3,
                       hasRedDot: _chatController.hasUnreadMessages,
                       onTap: () => setState(() => _currentIndex = 3),
@@ -303,7 +304,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _NavBarItem(
                     icon: Icons.person_outline,
                     activeIcon: Icons.person,
-                    label: 'Profile',
+                    label: 'Profile'.tr,
                     isActive: _currentIndex == 4,
                     onTap: () => setState(() => _currentIndex = 4),
                   ),
@@ -471,16 +472,16 @@ class _DiscoveryTabState extends State<DiscoveryTab> {
                       color: AppColors.border,
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'No moments shared yet.',
+                    Text(
+                      'No moments shared yet.'.tr,
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 18,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Be the first to share a moment!',
+                    Text(
+                      'Be the first to share a moment!'.tr,
                       style: TextStyle(color: AppColors.textLight),
                     ),
                   ],
@@ -529,8 +530,8 @@ class MatchesTab extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           FadeInDown(
-            child: const Text(
-              'Find Your Match',
+            child: Text(
+              'Find Your Match'.tr,
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.bold,
@@ -539,29 +540,29 @@ class MatchesTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          const Text(
-            'Random Interactions',
+          Text(
+            'Random Interactions'.tr,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
           Row(
             children: [
               _MatchGameButton(
-                label: 'Soul Match',
+                label: 'Soul Match'.tr,
                 icon: Icons.chat_bubble_rounded,
                 color: const Color(0xFFFF6B9D),
                 onTap: () => hubController.startSoulMatch(),
               ),
               const SizedBox(width: 12),
               _MatchGameButton(
-                label: 'Voice Match',
+                label: 'Voice Match'.tr,
                 icon: Icons.mic_rounded,
                 color: const Color(0xFF74B9FF),
                 onTap: () => hubController.startVoiceMatch(),
               ),
               const SizedBox(width: 12),
               _MatchGameButton(
-                label: 'Lover Card',
+                label: 'Lover Card'.tr,
                 icon: Icons.auto_awesome_motion_rounded,
                 color: const Color(0xFFFDCB6E),
                 onTap: () => Get.to(() => const SwipeCardsScreen()),
@@ -569,8 +570,8 @@ class MatchesTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 32),
-          const Text(
-            'Daily Discovery',
+          Text(
+            'Daily Discovery'.tr,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
@@ -609,8 +610,8 @@ class MatchesTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Text(
-                            'Start Swiping',
+                          Text(
+                            'Start Swiping'.tr,
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 24,
@@ -619,7 +620,7 @@ class MatchesTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Find people near you right now',
+                            'Find people near you right now'.tr,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.9),
                               fontSize: 14,
@@ -634,8 +635,8 @@ class MatchesTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 32),
-          const Text(
-            'Your Matches',
+          Text(
+            'Your Matches'.tr,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
@@ -744,7 +745,7 @@ class MessagesTab extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 48),
               child: Text(
-                'Match with someone to start chatting!',
+                'Match with someone to start chatting!'.tr,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
               ),
@@ -820,8 +821,8 @@ class ProfileTab extends StatelessWidget {
                               ? Icons.verified_rounded
                               : Icons.person_outline_rounded,
                           label: user?.isVerified == true
-                              ? 'Verified'
-                              : 'Vamper member',
+                              ? 'Verified'.tr
+                              : 'Vamper member'.tr,
                         ),
                         if ((user?.location ?? '').trim().isNotEmpty)
                           _ProfileBadge(
@@ -846,7 +847,7 @@ class ProfileTab extends StatelessWidget {
                             }
                           },
                           icon: const Icon(Icons.visibility_outlined, size: 18),
-                          label: const Text('View profile'),
+                          label: Text('View profile'.tr),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
                             side: const BorderSide(color: Colors.white70),
@@ -864,7 +865,7 @@ class ProfileTab extends StatelessWidget {
                             () => const EditProfileScreen(),
                           ),
                           icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('Edit profile'),
+                          label: Text('Edit profile'.tr),
                           style: FilledButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: AppColors.primaryDark,
@@ -1012,34 +1013,34 @@ class ProfileTab extends StatelessWidget {
                         final items = <_ProfileMenuData>[
                           _ProfileMenuData(
                             icon: Icons.card_giftcard_rounded,
-                            title: 'Gift Collection',
-                            subtitle: 'Gifts you have received',
+                            title: 'Gift Collection'.tr,
+                            subtitle: 'Gifts you have received'.tr,
                             onTap: () => Get.to(
                               () => const GiftCollectionScreen(),
                             ),
                           ),
                           _ProfileMenuData(
                             icon: Icons.storefront_rounded,
-                            title: 'Item Store',
-                            subtitle: 'Avatars and profile frames',
+                            title: 'Item Store'.tr,
+                            subtitle: 'Avatars and profile frames'.tr,
                             onTap: () => Get.to(() => const StoreScreen()),
                           ),
                           _ProfileMenuData(
                             icon: Icons.settings_rounded,
-                            title: 'Settings',
-                            subtitle: 'Privacy and app preferences',
+                            title: 'Settings'.tr,
+                            subtitle: 'Privacy and app preferences'.tr,
                             onTap: () => Get.to(() => const SettingsScreen()),
                           ),
                           _ProfileMenuData(
                             icon: Icons.support_agent_rounded,
-                            title: 'Help & Support',
-                            subtitle: 'Get help with your account',
+                            title: 'Help & Support'.tr,
+                            subtitle: 'Get help with your account'.tr,
                             onTap: () {},
                           ),
                           _ProfileMenuData(
                             icon: Icons.logout_rounded,
-                            title: 'Log out',
-                            subtitle: 'Sign out of this account',
+                            title: 'Log out'.tr,
+                            subtitle: 'Sign out of this account'.tr,
                             color: AppColors.error,
                             onTap: () => _confirmLogout(authController),
                           ),
@@ -1076,19 +1077,19 @@ class ProfileTab extends StatelessWidget {
   void _confirmLogout(AuthController authController) {
     Get.dialog(
       AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text('You can sign back in at any time.'),
+        title: Text('Log out?'.tr),
+        content: Text('You can sign back in at any time.'.tr),
         actions: [
           TextButton(
             onPressed: () => Get.back(),
-            child: const Text('Cancel'),
+            child: Text('Cancel'.tr),
           ),
           TextButton(
             onPressed: () async {
               await authController.logout();
               Get.offAll(() => const LoginScreen());
             },
-            child: const Text('Log out', style: TextStyle(color: AppColors.error)),
+            child: Text('Log out'.tr, style: const TextStyle(color: AppColors.error)),
           ),
         ],
       ),

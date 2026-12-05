@@ -5,6 +5,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:share_plus/share_plus.dart';
 import '../app/theme/app_colors.dart';
 import '../controllers/auth_controller.dart';
+import 'authenticated_network_image.dart';
 import '../controllers/feed_controller.dart';
 import '../models/post_model.dart';
 import '../core/utils/date_formatter.dart';
@@ -447,7 +448,9 @@ class _ImageCarouselState extends State<_ImageCarousel> {
               onPageChanged: (index) => setState(() => _currentPage = index),
               itemBuilder: (context, index) {
                 final photo = widget.photos[index];
-                final url = widget.authController.getFullImageUrl(photo.url);
+                final url = widget.authController.getFullImageUrl(
+                  photo.protectedUrl ?? photo.url,
+                );
                 return GestureDetector(
                   onTap: () => url != null
                       ? widget.authController.showImageDetail(url)
@@ -460,8 +463,8 @@ class _ImageCarouselState extends State<_ImageCarousel> {
                           ? Transform.scale(
                               scale: photo.scale,
                               alignment: photo.alignment,
-                              child: Image.network(
-                                url,
+                              child: AuthenticatedNetworkImage(
+                                url: url,
                                 fit: BoxFit.cover,
                                 alignment: photo.alignment,
                                 loadingBuilder:

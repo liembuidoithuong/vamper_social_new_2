@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/AiModeration.php';
 require_once __DIR__ . '/libs/ContentFilters.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 require_once __DIR__ . '/libs/PostUpdate.php';
 
 $database = new Database();

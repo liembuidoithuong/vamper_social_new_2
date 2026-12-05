@@ -6,6 +6,7 @@ import 'app.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/app_open_ads_controller.dart';
 import 'controllers/server_availability_controller.dart';
+import 'l10n/app_localization.dart';
 
 void main() async {
   print('🚀 App is starting...');
@@ -32,6 +33,7 @@ void main() async {
     print('🚨 Controller Injection Error: $e');
   }
 
-  runApp(const VamperApp());
+  final initialLocale = await AppLocale.loadSaved();
+  runApp(VamperApp(initialLocale: initialLocale));
   print('🎬 runApp() called');
 }

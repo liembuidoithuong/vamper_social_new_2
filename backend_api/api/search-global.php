@@ -1,14 +1,16 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/AiModeration.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
 
 $query_str = isset($_GET['q']) ? trim($_GET['q']) : '';
 $type = isset($_GET['type']) ? trim($_GET['type']) : 'all'; // 'all', 'users', 'posts'
-$current_user_id = isset($_GET['user_id']) ? $_GET['user_id'] : null;
+$current_user_id = readBearerToken() !== null ? authenticateApiUser($db) : null;
 
 if (empty($query_str)) {
     http_response_code(200);
@@ -24,6 +26,7 @@ if (empty($query_str)) {
 
 try {
     ensureAiModerationSchema($db);
+    ensurePostVisibilitySchema($db);
     $like_term = "%$query_str%";
     $matching_users = [];
     $matching_posts = [];
@@ -53,6 +56,8 @@ try {
 
     // 2. Search Posts (by content or hashtag)
     if ($type === 'all' || $type === 'posts') {
+        [$visibilityCondition, $visibilityParams] =
+            postVisibilityCondition('p', $current_user_id, 'search_visibility');
         $post_sql = "SELECT p.*, u.full_name, u.profile_photo,
                      frame.image_url AS active_profile_frame_code,
                      (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id) as likes_count,
@@ -86,21 +91,43 @@ try {
                      JOIN users u ON p.user_id = u.id
                      LEFT JOIN shop_items frame
                        ON frame.id = u.active_profile_frame_id AND frame.type = 'profile_frame'
-                     WHERE p.status = 1
+                     WHERE {$visibilityCondition}
                      AND p.content LIKE :term
                      ORDER BY p.created_at DESC
                      LIMIT 20";
         $stmt_p = $db->prepare($post_sql);
         $stmt_p->bindValue(':term', $like_term);
-        $stmt_p->bindValue(':curr_user', $current_user_id);
+        $stmt_p->bindValue(
+            ':curr_user',
+            $current_user_id,
+            $current_user_id === null ? PDO::PARAM_NULL : PDO::PARAM_INT
+        );
+        foreach ($visibilityParams as $name => $value) {
+            $stmt_p->bindValue($name, $value, PDO::PARAM_INT);
+        }
         $stmt_p->execute();
         $matching_posts = $stmt_p->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($matching_posts as &$post) {
             $post_id = $post['id'];
-            $stmt_photos = $db->prepare("SELECT photo_url FROM post_photos WHERE post_id = :p ORDER BY id ASC");
+            $stmt_photos = $db->prepare("SELECT id, photo_url FROM post_photos WHERE post_id = :p ORDER BY id ASC");
             $stmt_photos->execute([':p' => $post_id]);
             $post['images'] = $stmt_photos->fetchAll(PDO::FETCH_ASSOC);
+            if ($post['images'] === [] && !empty($post['image_url'])) {
+                $post['images'][] = [
+                    'id' => 0,
+                    'photo_url' => $post['image_url'],
+                ];
+            }
+            foreach ($post['images'] as &$photo) {
+                $photo['protected_url'] = protectedPostImageUrl(
+                    $db,
+                    (int)$post_id,
+                    (int)$photo['id'],
+                    $current_user_id
+                );
+            }
+            unset($photo);
             $post['is_liked'] = (int)$post['is_liked'] > 0;
         }
     }

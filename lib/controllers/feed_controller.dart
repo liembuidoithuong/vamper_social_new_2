@@ -188,7 +188,12 @@ class FeedController extends GetxController {
     }
   }
 
-  Future<bool> createPost(String content, List<XFile> images, {List<Map<String, double>>? alignments}) async {
+  Future<bool> createPost(
+    String content,
+    List<XFile> images, {
+    List<Map<String, double>>? alignments,
+    String visibility = 'public',
+  }) async {
     try {
       isLoading.value = true;
       lastContentError.value = '';
@@ -207,6 +212,7 @@ class FeedController extends GetxController {
       final formData = dio.FormData.fromMap({
         'user_id': user.id,
         'content': content,
+        'visibility': visibility,
         if (alignments != null) 'alignments': jsonEncode(alignments),
       });
 
@@ -245,6 +251,7 @@ class FeedController extends GetxController {
           authorName: user.fullName,
           authorPhoto: user.profilePhoto,
           content: content,
+          visibility: visibility,
           photos: optimisticPhotos,
           status: 1,
           isLiked: false,
@@ -278,6 +285,7 @@ class FeedController extends GetxController {
     required int postId,
     String? content,
     int? status,
+    String? visibility,
     List<XFile>? newImages,
     List<Map<String, double>>? newAlignments,
     List<String>? deleteImageUrls,
@@ -306,6 +314,7 @@ class FeedController extends GetxController {
         'post_id': postId,
         if (content != null) 'content': content,
         if (status != null) 'status': status,
+        if (visibility != null) 'visibility': visibility,
         if (deleteImageUrls != null) 'delete_photos': jsonEncode(deleteImageUrls),
         if (newAlignments != null) 'new_alignments': jsonEncode(newAlignments),
         if (updateAlignments != null) 'update_alignments': jsonEncode(updateAlignments),

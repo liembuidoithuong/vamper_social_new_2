@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
 import '../../core/constants/api_constants.dart';
+import '../../l10n/app_localization.dart';
 import '../profile/edit_profile_screen.dart';
 import 'blocked_users_screen.dart';
 
@@ -27,11 +28,97 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _darkMode = false;
   bool _allowMessages = true;
   bool _showProfileInSearch = true;
+  late String _languageCode;
 
   @override
   void initState() {
     super.initState();
+    _languageCode = AppLocale.codeFromLocale(Get.locale);
     _loadSettings();
+  }
+
+  String get _languageName => switch (_languageCode) {
+    'vi' => 'Tiếng Việt',
+    'zh' => '简体中文',
+    'fr' => 'Français',
+    _ => 'English',
+  };
+
+  void _showLanguagePicker() {
+    const languages = [
+      ('en', 'English'),
+      ('vi', 'Tiếng Việt'),
+      ('zh', '简体中文'),
+      ('fr', 'Français'),
+    ];
+
+    Get.dialog<void>(
+      AlertDialog(
+        title: Text('Choose language'.tr),
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: languages.map((language) {
+            return ListTile(
+              title: Text(language.$2),
+              trailing: _languageCode == language.$1
+                  ? const Icon(Icons.check, color: AppColors.primary)
+                  : null,
+              onTap: () => _confirmLanguageChange(language.$1),
+            );
+          }).toList(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(),
+            child: Text('Cancel'.tr),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmLanguageChange(String code) async {
+    Get.back();
+    if (code == _languageCode) return;
+
+    final confirmed = await Get.dialog<bool>(
+      AlertDialog(
+        title: Text('Apply language?'.tr),
+        content: Text(
+          'The selected language will be applied immediately to supported screens.'
+              .tr,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back(result: false),
+            child: Text('Cancel'.tr),
+          ),
+          FilledButton(
+            onPressed: () => Get.back(result: true),
+            child: Text('Apply'.tr),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await AppLocale.save(code);
+      Get.updateLocale(AppLocale.fromCode(code));
+      if (mounted) setState(() => _languageCode = code);
+      Get.snackbar(
+        'Language updated'.tr,
+        _languageName,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    } catch (error) {
+      Get.snackbar(
+        'Could not update language'.tr,
+        error.toString(),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
   }
 
   Map<String, bool> _buildSettingsPayload() {
@@ -134,7 +221,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     Get.dialog(
       AlertDialog(
-        title: const Text('Change password'),
+        title: Text('Change password'.tr),
         content: SizedBox(
           width: 320,
           child: SingleChildScrollView(
@@ -144,8 +231,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 TextField(
                   controller: currentPasswordController,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Current password',
+                  decoration: InputDecoration(
+                    labelText: 'Current password'.tr,
                     prefixIcon: Icon(Icons.lock_outline),
                   ),
                 ),
@@ -153,8 +240,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 TextField(
                   controller: newPasswordController,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'New password',
+                  decoration: InputDecoration(
+                    labelText: 'New password'.tr,
                     prefixIcon: Icon(Icons.password_outlined),
                   ),
                 ),
@@ -162,8 +249,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 TextField(
                   controller: confirmPasswordController,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Confirm password',
+                  decoration: InputDecoration(
+                    labelText: 'Confirm password'.tr,
                     prefixIcon: Icon(Icons.check_circle_outline),
                   ),
                 ),
@@ -174,7 +261,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Get.back(),
-            child: const Text('Cancel'),
+            child: Text('Cancel'.tr),
           ),
           TextButton(
             onPressed: () async {
@@ -184,8 +271,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               if (newPass.isEmpty || confirm.isEmpty || cur.isEmpty) {
                 Get.snackbar(
-                  'Missing information',
-                  'Please complete all password fields.',
+                  'Missing information'.tr,
+                  'Please complete all password fields.'.tr,
                   snackPosition: SnackPosition.BOTTOM,
                 );
                 return;
@@ -193,8 +280,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               if (newPass != confirm) {
                 Get.snackbar(
-                  'Password mismatch',
-                  'New password and confirm password must match.',
+                  'Password mismatch'.tr,
+                  'New password and confirm password must match.'.tr,
                   snackPosition: SnackPosition.BOTTOM,
                 );
                 return;
@@ -218,8 +305,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (response.data['success'] == true) {
                   Get.back();
                   Get.snackbar(
-                    'Password updated',
-                    response.data['message'] ?? 'Password has been changed.',
+                    'Password updated'.tr,
+                    response.data['message'] ?? 'Password has been changed.'.tr,
                     snackPosition: SnackPosition.BOTTOM,
                   );
                   return;
@@ -228,13 +315,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 throw response.data['message'] ?? 'Password update failed';
               } catch (e) {
                 Get.snackbar(
-                  'Password update failed',
+                  'Password update failed'.tr,
                   e.toString(),
                   snackPosition: SnackPosition.BOTTOM,
                 );
               }
             },
-            child: const Text('Save'),
+            child: Text('Save'.tr),
           ),
         ],
       ),
@@ -249,7 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         actions: [
           TextButton(
             onPressed: () => Get.back(),
-            child: const Text('OK'),
+            child: Text('OK'.tr),
           ),
         ],
       ),
@@ -267,8 +354,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: const Icon(Icons.arrow_back_ios, color: AppColors.textPrimary),
           onPressed: () => Get.back(),
         ),
-        title: const Text(
-          'Settings',
+        title: Text(
+          'Settings'.tr,
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
@@ -280,35 +367,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           _SettingsSection(
-            title: 'Account',
+            title: 'Account'.tr,
             items: [
               _SettingsTile(
                 icon: Icons.person_outline,
-                title: 'Edit profile',
-                subtitle: 'Name, bio, interests, photo',
+                title: 'Edit profile'.tr,
+                subtitle: 'Name, bio, interests, photo'.tr,
                 onTap: () => Get.to(() => const EditProfileScreen()),
               ),
               _SettingsTile(
                 icon: Icons.lock_outline,
-                title: 'Change password',
-                subtitle: 'Update your login password',
+                title: 'Change password'.tr,
+                subtitle: 'Update your login password'.tr,
                 onTap: _showChangePasswordDialog,
               ),
               _SettingsTile(
                 icon: Icons.block_outlined,
-                title: 'Blocked users',
-                subtitle: 'Manage your block list',
+                title: 'Blocked users'.tr,
+                subtitle: 'Manage your block list'.tr,
                 onTap: () => Get.to(() => const BlockedUsersScreen()),
               ),
             ],
           ),
           _SettingsSection(
-            title: 'Privacy',
+            title: 'Privacy'.tr,
             items: [
               _SettingsSwitchTile(
                 icon: Icons.visibility_off_outlined,
-                title: 'Private profile',
-                subtitle: 'Only approved people can view your profile',
+                title: 'Private profile'.tr,
+                subtitle: 'Only approved people can view your profile'.tr,
                 value: _privateProfile,
                 onChanged: (value) {
                   setState(() => _privateProfile = value);
@@ -317,8 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _SettingsSwitchTile(
                 icon: Icons.online_prediction,
-                title: 'Show online status',
-                subtitle: 'Let others see when you are active',
+                title: 'Show online status'.tr,
+                subtitle: 'Let others see when you are active'.tr,
                 value: _showOnlineStatus,
                 onChanged: (value) {
                   setState(() => _showOnlineStatus = value);
@@ -327,8 +414,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _SettingsSwitchTile(
                 icon: Icons.search_outlined,
-                title: 'Show in search results',
-                subtitle: 'Allow others to discover your profile',
+                title: 'Show in search results'.tr,
+                subtitle: 'Allow others to discover your profile'.tr,
                 value: _showProfileInSearch,
                 onChanged: (value) {
                   setState(() => _showProfileInSearch = value);
@@ -337,8 +424,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _SettingsSwitchTile(
                 icon: Icons.chat_bubble_outline,
-                title: 'Allow direct messages',
-                subtitle: 'Let users message you without match',
+                title: 'Allow direct messages'.tr,
+                subtitle: 'Let users message you without match'.tr,
                 value: _allowMessages,
                 onChanged: (value) {
                   setState(() => _allowMessages = value);
@@ -348,12 +435,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           _SettingsSection(
-            title: 'Notifications',
+            title: 'Notifications'.tr,
             items: [
               _SettingsSwitchTile(
                 icon: Icons.notifications_none,
-                title: 'Push notifications',
-                subtitle: 'Alerts for likes, messages and party updates',
+                title: 'Push notifications'.tr,
+                subtitle: 'Alerts for likes, messages and party updates'.tr,
                 value: _pushNotifications,
                 onChanged: (value) {
                   setState(() => _pushNotifications = value);
@@ -362,8 +449,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _SettingsSwitchTile(
                 icon: Icons.favorite_border,
-                title: 'Match alerts',
-                subtitle: 'New likes, matches and reactions',
+                title: 'Match alerts'.tr,
+                subtitle: 'New likes, matches and reactions'.tr,
                 value: _matchNotifications,
                 onChanged: (value) {
                   setState(() => _matchNotifications = value);
@@ -372,8 +459,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _SettingsSwitchTile(
                 icon: Icons.celebration_outlined,
-                title: 'Party reminders',
-                subtitle: 'Upcoming party and event notifications',
+                title: 'Party reminders'.tr,
+                subtitle: 'Upcoming party and event notifications'.tr,
                 value: _partyNotifications,
                 onChanged: (value) {
                   setState(() => _partyNotifications = value);
@@ -383,35 +470,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           _SettingsSection(
-            title: 'Security',
+            title: 'Security'.tr,
             items: [
               _SettingsTile(
                 icon: Icons.shield_outlined,
-                title: 'Two-factor authentication',
-                subtitle: 'Add an extra layer of security',
+                title: 'Two-factor authentication'.tr,
+                subtitle: 'Add an extra layer of security'.tr,
                 onTap: () => _showInfoDialog(
-                  'Two-factor authentication',
-                  'This feature will be enabled in the next security update.',
+                  'Two-factor authentication'.tr,
+                  'This feature will be enabled in the next security update.'.tr,
                 ),
               ),
               _SettingsTile(
                 icon: Icons.devices_other_outlined,
-                title: 'Active sessions',
-                subtitle: 'Review devices logged into your account',
+                title: 'Active sessions'.tr,
+                subtitle: 'Review devices logged into your account'.tr,
                 onTap: () => _showInfoDialog(
-                  'Active sessions',
-                  'You can review and disconnect devices from a future update.',
+                  'Active sessions'.tr,
+                  'You can review and disconnect devices from a future update.'.tr,
                 ),
               ),
             ],
           ),
           _SettingsSection(
-            title: 'App',
+            title: 'App'.tr,
             items: [
               _SettingsSwitchTile(
                 icon: Icons.dark_mode_outlined,
-                title: 'Dark mode',
-                subtitle: 'Use dark theme for low-light browsing',
+                title: 'Dark mode'.tr,
+                subtitle: 'Use dark theme for low-light browsing'.tr,
                 value: _darkMode,
                 onChanged: (value) async {
                   setState(() => _darkMode = value);
@@ -421,17 +508,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               _SettingsTile(
                 icon: Icons.language_outlined,
-                title: 'Language',
-                subtitle: 'English',
-                onTap: () => _showInfoDialog(
-                  'Language',
-                  'Language settings will be available in a later phase.',
-                ),
+                title: 'Language'.tr,
+                subtitle: _languageName,
+                onTap: _showLanguagePicker,
               ),
               _SettingsTile(
                 icon: Icons.delete_outline,
-                title: 'Clear cache',
-                subtitle: 'Remove temporary app data',
+                title: 'Clear cache'.tr,
+                subtitle: 'Remove temporary app data'.tr,
                 onTap: () async {
                   final prefs = await SharedPreferences.getInstance();
                   final keysToClear = [
@@ -452,8 +536,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   await prefs.remove(ApiConstants.keyUserSettings);
                   await _loadSettings();
                   Get.snackbar(
-                    'Cache cleared',
-                    'Temporary local settings have been reset without affecting your login session.',
+                    'Cache cleared'.tr,
+                    'Temporary local settings have been reset without affecting your login session.'
+                        .tr,
                     snackPosition: SnackPosition.BOTTOM,
                   );
                 },
@@ -461,24 +546,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           _SettingsSection(
-            title: 'Support',
+            title: 'Support'.tr,
             items: [
               _SettingsTile(
                 icon: Icons.help_outline,
-                title: 'Help center',
-                subtitle: 'Guides and troubleshooting',
+                title: 'Help center'.tr,
+                subtitle: 'Guides and troubleshooting'.tr,
                 onTap: () => _showInfoDialog(
-                  'Help center',
-                  'Support articles will be added soon.',
+                  'Help center'.tr,
+                  'Support articles will be added soon.'.tr,
                 ),
               ),
               _SettingsTile(
                 icon: Icons.feedback_outlined,
-                title: 'Send feedback',
-                subtitle: 'Share ideas or report issues',
+                title: 'Send feedback'.tr,
+                subtitle: 'Share ideas or report issues'.tr,
                 onTap: () => _showInfoDialog(
-                  'Send feedback',
-                  'Feedback form will be available in the next release.',
+                  'Send feedback'.tr,
+                  'Feedback form will be available in the next release.'.tr,
                 ),
               ),
             ],
@@ -702,7 +787,7 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Privacy settings'),
+        title: Text('Privacy settings'.tr),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios),
           onPressed: () => Get.back(),
@@ -713,8 +798,8 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
         children: [
           _SettingsSwitchTile(
             icon: Icons.visibility_off_outlined,
-            title: 'Private profile',
-            subtitle: 'Only approved people can view your profile',
+            title: 'Private profile'.tr,
+            subtitle: 'Only approved people can view your profile'.tr,
             value: _privateProfile,
             onChanged: (value) {
               setState(() => _privateProfile = value);
@@ -723,8 +808,8 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
           ),
           _SettingsSwitchTile(
             icon: Icons.online_prediction,
-            title: 'Online status',
-            subtitle: 'Let others see when you are active',
+            title: 'Online status'.tr,
+            subtitle: 'Let others see when you are active'.tr,
             value: _showOnline,
             onChanged: (value) {
               setState(() => _showOnline = value);
@@ -733,8 +818,8 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
           ),
           _SettingsSwitchTile(
             icon: Icons.chat_bubble_outline,
-            title: 'Direct messages',
-            subtitle: 'Allow users to message you directly',
+            title: 'Direct messages'.tr,
+            subtitle: 'Allow users to message you directly'.tr,
             value: _allowMessages,
             onChanged: (value) {
               setState(() => _allowMessages = value);
@@ -744,8 +829,8 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
           const SizedBox(height: 12),
           _SettingsTile(
             icon: Icons.block_outlined,
-            title: 'Blocked users',
-            subtitle: 'Review and remove people on your block list',
+            title: 'Blocked users'.tr,
+            subtitle: 'Review and remove people on your block list'.tr,
             onTap: () => Get.to(() => const BlockedUsersScreen()),
           ),
         ],

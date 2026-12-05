@@ -15,8 +15,8 @@ class MatchesScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: const Text(
-          'Find Your Match',
+        title: Text(
+          'Find Your Match'.tr,
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
@@ -29,8 +29,8 @@ class MatchesScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Random Interactions',
+            Text(
+              'Random Interactions'.tr,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -44,7 +44,7 @@ class MatchesScreen extends StatelessWidget {
               children: [
                 Expanded(
                   child: _buildMatchFeatureCard(
-                    title: 'Soul Match',
+                    title: 'Soul Match'.tr,
                     icon: Icons.chat_bubble_rounded,
                     color: Colors.pink.shade50,
                     iconColor: Colors.pink,
@@ -54,7 +54,7 @@ class MatchesScreen extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _buildMatchFeatureCard(
-                    title: 'Voice Match',
+                    title: 'Voice Match'.tr,
                     icon: Icons.mic_rounded,
                     color: Colors.blue.shade50,
                     iconColor: Colors.blue,
@@ -64,7 +64,7 @@ class MatchesScreen extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: _buildMatchFeatureCard(
-                    title: 'Lover Card',
+                    title: 'Lover Card'.tr,
                     icon: Icons.style_rounded,
                     color: Colors.amber.shade50,
                     iconColor: Colors.amber.shade800,
@@ -75,8 +75,8 @@ class MatchesScreen extends StatelessWidget {
             ),
 
             const SizedBox(height: 24),
-            const Text(
-              'Daily Discovery',
+            Text(
+              'Daily Discovery'.tr,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -110,9 +110,9 @@ class MatchesScreen extends StatelessWidget {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
+                        children: [
                           Text(
-                            'Start Swiping',
+                            'Start Swiping'.tr,
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 22,
@@ -121,7 +121,7 @@ class MatchesScreen extends StatelessWidget {
                           ),
                           SizedBox(height: 6),
                           Text(
-                            'Find people near you right now and discover your soulmate.',
+                            'Find people near you right now'.tr,
                             style: TextStyle(
                               color: Colors.white70,
                               fontSize: 13,

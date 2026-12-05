@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/../libs/ApiAuth.php';
 require_once __DIR__ . '/../libs/AiModeration.php';
 require_once __DIR__ . '/../libs/ContentFilters.php';
+require_once __DIR__ . '/../libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -17,6 +18,7 @@ if (!is_object($data)) {
 
 try {
     $userId = authenticateApiUser($db);
+    ensurePostVisibilitySchema($db);
     $moderationEnabled = aiModerationSettings($db)['enabled'];
     $requestedUserId = filter_var($data->user_id ?? null, FILTER_VALIDATE_INT);
     $postId = filter_var($data->post_id ?? null, FILTER_VALIDATE_INT);
@@ -39,6 +41,11 @@ try {
         exit;
     }
     assertContentAllowed($db, $userId, $comment);
+    if (!userCanViewPost($db, $postId, $userId)) {
+        http_response_code(404);
+        echo json_encode(['success' => false, 'message' => 'Post is unavailable for comments.']);
+        exit;
+    }
 
     $post = $db->prepare('SELECT id FROM posts WHERE id = :id AND status = 1 LIMIT 1');
     $post->execute([':id' => $postId]);

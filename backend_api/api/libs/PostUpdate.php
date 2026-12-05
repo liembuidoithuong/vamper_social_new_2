@@ -24,6 +24,11 @@ function updateUserPost(PDO $db, int $authenticatedUserId, string $storageRoot):
         }
     }
 
+    $requestedVisibility = null;
+    if (array_key_exists('visibility', $_POST)) {
+        $requestedVisibility = validatePostVisibility($_POST['visibility']);
+    }
+
     $decodeArray = static function (string $field, bool $mustBeList = false): array {
         if (!isset($_POST[$field])) {
             return [];
@@ -65,6 +70,7 @@ function updateUserPost(PDO $db, int $authenticatedUserId, string $storageRoot):
     }
 
     $aiSettings = aiModerationSettings($db);
+    ensurePostVisibilitySchema($db);
     ensureContentFilterSchema($db);
     $contentChanged = $content !== null
         || $deletePhotos !== []
@@ -75,7 +81,8 @@ function updateUserPost(PDO $db, int $authenticatedUserId, string $storageRoot):
     $db->beginTransaction();
     try {
         $postQuery = $db->prepare(
-            'SELECT id, content, status FROM posts WHERE id = :post_id AND user_id = :user_id LIMIT 1 FOR UPDATE'
+            'SELECT id, content, status, visibility
+             FROM posts WHERE id = :post_id AND user_id = :user_id LIMIT 1 FOR UPDATE'
         );
         $postQuery->execute([':post_id' => $postId, ':user_id' => $authenticatedUserId]);
         $post = $postQuery->fetch(PDO::FETCH_ASSOC);
@@ -129,6 +136,10 @@ function updateUserPost(PDO $db, int $authenticatedUserId, string $storageRoot):
         if ($content !== null) {
             $fields[] = 'content = :content';
             $params[':content'] = $content;
+        }
+        if ($requestedVisibility !== null && $requestedVisibility !== $post['visibility']) {
+            $fields[] = 'visibility = :visibility';
+            $params[':visibility'] = $requestedVisibility;
         }
         if ($aiSettings['enabled'] && $contentChanged) {
             $fields[] = 'status = 0';

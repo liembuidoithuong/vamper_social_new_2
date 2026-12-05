@@ -31,7 +31,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Vamper uses your microphone for Party rooms and voice or video calls.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Vamper uses your camera for video calls.</string>
+	<string>Vamper uses your camera to take photos for posts and for video calls.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

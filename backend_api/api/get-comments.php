@@ -1,15 +1,18 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/AiModeration.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
 
-$post_id = isset($_GET['post_id']) ? $_GET['post_id'] : null;
-$user_id = isset($_GET['user_id']) ? $_GET['user_id'] : null; // For checking current user's like/dislike
+$post_id = filter_var($_GET['post_id'] ?? null, FILTER_VALIDATE_INT);
+$viewerId = readBearerToken() !== null ? authenticateApiUser($db) : null;
+$user_id = $viewerId;
 
-if (empty($post_id)) {
+if (!$post_id || $post_id < 1) {
     http_response_code(400);
     echo json_encode(["success" => false, "message" => "Post ID is required."]);
     exit;
@@ -17,6 +20,12 @@ if (empty($post_id)) {
 
 try {
     ensureAiModerationSchema($db);
+    ensurePostVisibilitySchema($db);
+    if (!userCanViewPost($db, (int)$post_id, $viewerId)) {
+        http_response_code(404);
+        echo json_encode(["success" => false, "message" => "Post is unavailable."]);
+        exit;
+    }
     // Fetch comments with author info, like/dislike counts, and current user interaction
     $query = "SELECT c.*, u.full_name as author_name, u.profile_photo as author_photo,
               (SELECT COUNT(*) FROM comment_interactions WHERE comment_id = c.id AND interaction_type = 'like') as likes_count,
@@ -52,8 +61,12 @@ try {
               ORDER BY c.created_at ASC";
 
     $stmt = $db->prepare($query);
-    $stmt->bindParam(':post_id', $post_id);
-    $stmt->bindParam(':current_user', $user_id);
+    $stmt->bindValue(':post_id', $post_id, PDO::PARAM_INT);
+    $stmt->bindValue(
+        ':current_user',
+        $user_id,
+        $user_id === null ? PDO::PARAM_NULL : PDO::PARAM_INT
+    );
     $stmt->execute();
 
     $comments = $stmt->fetchAll(PDO::FETCH_ASSOC);

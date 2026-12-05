@@ -1,6 +1,7 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -16,6 +17,7 @@ if (empty($user_id)) {
 }
 
 try {
+    ensurePostVisibilitySchema($db);
     // Ensure card_swipes table exists
     $db->exec("CREATE TABLE IF NOT EXISTS card_swipes (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -115,9 +117,28 @@ try {
         $c['age'] = $age;
 
         // Fetch user photos
-        $stmt_photos = $db->prepare("SELECT photo_url FROM post_photos WHERE post_id IN (SELECT id FROM posts WHERE user_id = :uid) ORDER BY id DESC LIMIT 5");
-        $stmt_photos->execute([':uid' => $c['id']]);
-        $photos = $stmt_photos->fetchAll(PDO::FETCH_COLUMN);
+        $stmt_photos = $db->prepare(
+            "SELECT p.id AS post_id, pp.id AS photo_id
+             FROM posts p
+             JOIN post_photos pp ON pp.post_id = p.id
+             WHERE p.user_id = :uid AND p.status = 1 AND p.visibility = 'public'
+             UNION ALL
+             SELECT p.id AS post_id, 0 AS photo_id
+             FROM posts p
+             WHERE p.user_id = :legacy_uid AND p.status = 1
+               AND p.visibility = 'public' AND p.image_url IS NOT NULL AND p.image_url <> ''
+             ORDER BY post_id DESC, photo_id DESC LIMIT 5"
+        );
+        $stmt_photos->execute([':uid' => $c['id'], ':legacy_uid' => $c['id']]);
+        $photos = [];
+        foreach ($stmt_photos->fetchAll(PDO::FETCH_ASSOC) as $postPhoto) {
+            $photos[] = protectedPostImageUrl(
+                $db,
+                (int)$postPhoto['post_id'],
+                (int)$postPhoto['photo_id'],
+                null
+            );
+        }
 
         if (!empty($c['profile_photo'])) {
             array_unshift($photos, $c['profile_photo']);

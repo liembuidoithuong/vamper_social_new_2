@@ -3,6 +3,7 @@ require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/AiModeration.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -15,12 +16,11 @@ $offset = ($page - 1) * $limit;
 
 try {
     ensureAiModerationSchema($db);
-    $where_clauses = ["p.status = 1"];
-    $params = [':current_user' => $current_user_id];
-
-    if ($current_user_id) {
-        $where_clauses = ["(p.status = 1 OR p.user_id = :current_user)"];
-    }
+    ensurePostVisibilitySchema($db);
+    [$visibilityCondition, $visibilityParams] =
+        postVisibilityCondition('p', $current_user_id, 'feed_visibility');
+    $where_clauses = [$visibilityCondition];
+    $params = array_merge([':current_user' => $current_user_id], $visibilityParams);
 
     if ($target_user_id) {
         $where_clauses[] = "p.user_id = :target_user";
@@ -68,7 +68,10 @@ try {
 
     $stmt = $db->prepare($query);
     foreach ($params as $key => $val) {
-        $stmt->bindValue($key, $val);
+        $type = $val === null
+            ? PDO::PARAM_NULL
+            : (is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        $stmt->bindValue($key, $val, $type);
     }
     $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
@@ -79,10 +82,28 @@ try {
         $post_id = $post['id'];
 
         // 1. Fetch All Photos for this post with alignments and scale
-        $stmt_photos = $db->prepare("SELECT photo_url, alignment_x, alignment_y, scale FROM post_photos WHERE post_id = :post_id ORDER BY id ASC");
+        $stmt_photos = $db->prepare("SELECT id, photo_url, alignment_x, alignment_y, scale FROM post_photos WHERE post_id = :post_id ORDER BY id ASC");
         $stmt_photos->bindParam(':post_id', $post_id);
         $stmt_photos->execute();
         $post['images'] = $stmt_photos->fetchAll(PDO::FETCH_ASSOC);
+        if ($post['images'] === [] && !empty($post['image_url'])) {
+            $post['images'][] = [
+                'id' => 0,
+                'photo_url' => $post['image_url'],
+                'alignment_x' => 0,
+                'alignment_y' => 0,
+                'scale' => 1,
+            ];
+        }
+        foreach ($post['images'] as &$photo) {
+            $photo['protected_url'] = protectedPostImageUrl(
+                $db,
+                (int)$post_id,
+                (int)$photo['id'],
+                $current_user_id
+            );
+        }
+        unset($photo);
 
         // 2. Fetch Hashtags
         $stmt_tags = $db->prepare("SELECT h.name FROM hashtags h

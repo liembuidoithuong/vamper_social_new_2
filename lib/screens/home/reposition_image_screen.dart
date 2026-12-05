@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/theme/app_colors.dart';
+import '../../widgets/authenticated_network_image.dart';
 
 class RepositionResult {
   final Alignment alignment;
@@ -170,7 +171,11 @@ class _RepositionImageScreenState extends State<RepositionImageScreen> {
         ? Image.network(widget.imageFile!.path, fit: BoxFit.cover, alignment: align)
         : Image.file(widget.imageFile!, fit: BoxFit.cover, alignment: align);
     }
-    return Image.network(widget.imageUrl!, fit: BoxFit.cover, alignment: align);
+    return AuthenticatedNetworkImage(
+      url: widget.imageUrl!,
+      fit: BoxFit.cover,
+      alignment: align,
+    );
   }
 
   Widget _buildControlRow(String label, IconData icon, double value, double min, double max, Function(double) onChanged) {

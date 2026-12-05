@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app/theme/app_colors.dart';
+import 'l10n/app_localization.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/home_screen.dart';
@@ -10,13 +12,27 @@ import 'widgets/server_availability_gate.dart';
 import 'screens/admin/admin_login_screen.dart';
 
 class VamperApp extends StatelessWidget {
-  const VamperApp({super.key});
+  final Locale initialLocale;
+
+  const VamperApp({
+    super.key,
+    this.initialLocale = const Locale('en', 'US'),
+  });
 
   @override
   Widget build(BuildContext context) {
     return GetMaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Vamper',
+      translations: AppTranslations(),
+      locale: initialLocale,
+      fallbackLocale: const Locale('en', 'US'),
+      supportedLocales: AppLocale.supportedLocales,
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(

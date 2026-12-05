@@ -1,12 +1,14 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/feed_controller.dart';
 import '../../models/post_model.dart';
+import '../../widgets/authenticated_network_image.dart';
 import 'reposition_image_screen.dart';
 
 class CreatePostScreen extends StatefulWidget {
@@ -33,6 +35,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   final List<String> _deletedImageUrls = [];
 
   bool _isSubmitting = false;
+  String _visibility = 'public';
   List<String> _personalTerms = [];
   bool _personalFiltersDirty = false;
 
@@ -44,6 +47,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     if (isEditMode) {
       _contentController.text = widget.editPost!.content;
       _existingPhotos.addAll(widget.editPost!.photos);
+      _visibility = widget.editPost!.visibility;
     }
     _loadContentFilters();
   }
@@ -104,17 +108,31 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     return true;
   }
 
-  Future<void> _pickImages() async {
+  Future<void> _pickImages(ImageSource source) async {
     final ImagePicker picker = ImagePicker();
-    final List<XFile> images = await picker.pickMultiImage();
-    if (images.isNotEmpty) {
-      setState(() {
-        _selectedNewImages.addAll(images);
-        for (var _ in images) {
-          _newImageAlignments.add(Alignment.center);
-          _newImageScales.add(1.0); // Default scale
-        }
-      });
+    try {
+      final List<XFile> images;
+      if (source == ImageSource.camera) {
+        final image = await picker.pickImage(source: source);
+        images = image == null ? [] : [image];
+      } else {
+        images = await picker.pickMultiImage();
+      }
+      if (images.isNotEmpty && mounted) {
+        setState(() {
+          _selectedNewImages.addAll(images);
+          for (var _ in images) {
+            _newImageAlignments.add(Alignment.center);
+            _newImageScales.add(1.0);
+          }
+        });
+      }
+    } on PlatformException catch (error) {
+      Get.snackbar(
+        'Could not open camera or photos',
+        error.message ?? 'Please check the app permissions and try again.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
     }
   }
 
@@ -164,11 +182,17 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           content: content,
           newImages: _selectedNewImages,
           newAlignments: newAligns,
+          visibility: _visibility,
           deleteImageUrls: _deletedImageUrls,
           updateAlignments: updatedExistingAligns,
         );
       } else {
-        success = await _feedController.createPost(content, _selectedNewImages, alignments: newAligns);
+        success = await _feedController.createPost(
+          content,
+          _selectedNewImages,
+          alignments: newAligns,
+          visibility: _visibility,
+        );
       }
 
       if (!mounted) return;
@@ -284,68 +308,135 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                 ),
               ),
             const SizedBox(height: 12),
-            const Text(
-              'Your personal post filters',
-              style: TextStyle(fontWeight: FontWeight.w600),
+            DropdownButtonFormField<String>(
+              value: _visibility,
+              decoration: const InputDecoration(
+                labelText: 'Who can see this post?',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.visibility_outlined),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'public',
+                  child: Text('Public'),
+                ),
+                DropdownMenuItem(
+                  value: 'friends',
+                  child: Text('Mutual followers'),
+                ),
+                DropdownMenuItem(
+                  value: 'private',
+                  child: Text('Only me'),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _visibility = value);
+              },
             ),
-            const SizedBox(height: 4),
-            const Text(
-              'Posts containing these words or phrases will be blocked for your account.',
-              style: TextStyle(fontSize: 12, color: AppColors.textLight),
+            const SizedBox(height: 12),
+            ExpansionTile(
+              leading: const Icon(Icons.filter_alt_outlined),
+              title: Text(
+                _personalTerms.isEmpty
+                    ? 'Your personal post filters'
+                    : 'Your personal post filters (${_personalTerms.length})',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Collapse to keep your post editor tidy',
+                style: TextStyle(fontSize: 12),
+              ),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Posts containing these words or phrases will be blocked for your account.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textLight),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _personalFilterController,
+                        maxLength: 120,
+                        decoration: const InputDecoration(
+                          hintText: 'Add a word or phrase',
+                          counterText: '',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _addPersonalTerm(),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _addPersonalTerm,
+                      icon: const Icon(Icons.add_circle_outline),
+                      tooltip: 'Add personal filter',
+                    ),
+                  ],
+                ),
+                if (_personalTerms.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 0,
+                    children: _personalTerms
+                        .map(
+                          (term) => InputChip(
+                            label: Text(term),
+                            onDeleted: () => setState(() {
+                              _personalTerms.remove(term);
+                              _personalFiltersDirty = true;
+                            }),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                if (_personalFiltersDirty)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        if (await _savePersonalTerms() && mounted) {
+                          setState(() {});
+                        }
+                      },
+                      icon: const Icon(Icons.save_outlined, size: 18),
+                      label: const Text('Save filters'),
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _personalFilterController,
-                    maxLength: 120,
-                    decoration: const InputDecoration(
-                      hintText: 'Add a word or phrase',
-                      counterText: '',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickImages(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Take photo'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    onSubmitted: (_) => _addPersonalTerm(),
                   ),
                 ),
-                IconButton(
-                  onPressed: _addPersonalTerm,
-                  icon: const Icon(Icons.add_circle_outline),
-                  tooltip: 'Add personal filter',
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickImages(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Add photos'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
                 ),
               ],
             ),
-            if (_personalTerms.isNotEmpty)
-              Wrap(
-                spacing: 6,
-                runSpacing: 0,
-                children: _personalTerms
-                    .map(
-                      (term) => InputChip(
-                        label: Text(term),
-                        onDeleted: () => setState(() {
-                          _personalTerms.remove(term);
-                          _personalFiltersDirty = true;
-                        }),
-                      ),
-                    )
-                    .toList(),
-              ),
-            if (_personalFiltersDirty)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () async {
-                    if (await _savePersonalTerms() && mounted) {
-                      setState(() {});
-                    }
-                  },
-                  icon: const Icon(Icons.save_outlined, size: 18),
-                  label: const Text('Save filters'),
-                ),
-              ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 8),
             
             if (_selectedNewImages.isNotEmpty || _existingPhotos.isNotEmpty)
               GridView.builder(
@@ -359,11 +450,15 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                   if (index < _existingPhotos.length) {
                     final photo = _existingPhotos[index];
                     return _ImagePreviewCard(
-                      url: _authController.getFullImageUrl(photo.url),
+                      url: _authController.getFullImageUrl(
+                        photo.protectedUrl ?? photo.url,
+                      ),
                       alignment: photo.alignment,
                       onTap: () async {
                         final result = await Get.to(() => RepositionImageScreen(
-                          imageUrl: _authController.getFullImageUrl(photo.url),
+                          imageUrl: _authController.getFullImageUrl(
+                            photo.protectedUrl ?? photo.url,
+                          ),
                           initialAlignment: photo.alignment,
                           initialScale: photo.scale,
                         ));
@@ -371,6 +466,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                           setState(() {
                             _existingPhotos[index] = PostPhoto(
                               url: photo.url,
+                              protectedUrl: photo.protectedUrl,
                               alignmentX: result.alignment.x,
                               alignmentY: result.alignment.y,
                               scale: result.scale,
@@ -417,15 +513,6 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
               ),
 
             const SizedBox(height: 20),
-            OutlinedButton.icon(
-              onPressed: _pickImages,
-              icon: const Icon(Icons.add_a_photo_outlined),
-              label: const Text('Add Photos'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
             const Padding(
               padding: EdgeInsets.only(top: 16),
               child: Text(
@@ -463,7 +550,11 @@ class _ImagePreviewCard extends StatelessWidget {
               height: double.infinity,
               color: AppColors.border.withValues(alpha: 0.2),
               child: url != null
-                  ? Image.network(url!, fit: BoxFit.cover, alignment: alignment)
+                  ? AuthenticatedNetworkImage(
+                      url: url!,
+                      fit: BoxFit.cover,
+                      alignment: alignment,
+                    )
                   : (kIsWeb ? Image.network(file!.path, fit: BoxFit.cover, alignment: alignment) : Image.file(file!, fit: BoxFit.cover, alignment: alignment)),
             ),
           ),

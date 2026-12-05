@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/AiModeration.php';
 require_once __DIR__ . '/libs/ContentFilters.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -22,9 +23,12 @@ if (
     exit;
 }
 $content = trim($contentInput);
+$visibilityInput = $_POST['visibility'] ?? 'public';
 
 try {
+    $visibility = validatePostVisibility($visibilityInput);
     $authenticatedUserId = authenticateApiUser($db);
+    ensurePostVisibilitySchema($db);
     if ($authenticatedUserId !== (int)$user_id) {
         http_response_code(403);
         echo json_encode(["success" => false, "message" => "You can only create posts for your own account."]);
@@ -41,12 +45,14 @@ try {
     $storedImagePaths = [];
 
     // 2. Create Post
-    $query = "INSERT INTO posts (user_id, content, status) VALUES (:user_id, :content, :status)";
+    $query = "INSERT INTO posts (user_id, content, status, visibility)
+              VALUES (:user_id, :content, :status, :visibility)";
     $stmt = $db->prepare($query);
     $stmt->execute([
         ':user_id' => (int)$user_id,
         ':content' => $content,
         ':status' => $moderationEnabled ? 0 : 1,
+        ':visibility' => $visibility,
     ]);
 
     $post_id = $db->lastInsertId();
@@ -132,7 +138,8 @@ try {
         "data" => [
             "post_id" => $post_id,
             "images" => $uploaded_images,
-            "hashtags" => $hashtags
+            "hashtags" => $hashtags,
+            "visibility" => $visibility
         ]
     ]);
 

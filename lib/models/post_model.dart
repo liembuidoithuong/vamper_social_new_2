@@ -3,12 +3,14 @@ import '../core/utils/date_formatter.dart';
 
 class PostPhoto {
   final String url;
+  final String? protectedUrl;
   final double alignmentX;
   final double alignmentY;
   final double scale;
 
   PostPhoto({
     required this.url,
+    this.protectedUrl,
     this.alignmentX = 0.0,
     this.alignmentY = 0.0,
     this.scale = 1.0,
@@ -22,6 +24,7 @@ class PostPhoto {
     }
     return PostPhoto(
       url: json['photo_url'] ?? '',
+      protectedUrl: json['protected_url']?.toString(),
       alignmentX: double.parse((json['alignment_x'] ?? 0.0).toString()),
       alignmentY: double.parse((json['alignment_y'] ?? 0.0).toString()),
       scale: double.parse((json['scale'] ?? 1.0).toString()),
@@ -36,6 +39,7 @@ class PostModel {
   final String? authorPhoto;
   final String? authorProfileFrameCode;
   final String content;
+  final String visibility;
   final List<PostPhoto> photos;
   final List<String> hashtags;
   int status;
@@ -51,6 +55,7 @@ class PostModel {
     this.authorPhoto,
     this.authorProfileFrameCode,
     required this.content,
+    this.visibility = 'public',
     required this.photos,
     this.hashtags = const [],
     required this.status,
@@ -87,6 +92,11 @@ class PostModel {
           json['active_profile_frame_code']?.toString() ??
           json['user']?['active_profile_frame_code']?.toString(),
       content: json['content'] ?? '',
+      visibility: ['public', 'private', 'friends'].contains(
+        json['visibility']?.toString(),
+      )
+          ? json['visibility'].toString()
+          : 'public',
       photos: photos,
       hashtags: List<String>.from(json['hashtags'] ?? []),
       status: int.parse((json['status'] ?? 1).toString()),

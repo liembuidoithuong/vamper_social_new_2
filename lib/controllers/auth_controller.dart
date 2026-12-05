@@ -8,6 +8,7 @@ import '../core/constants/api_constants.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/api_service.dart';
+import '../widgets/authenticated_network_image.dart';
 import '../screens/onboarding/complete_profile_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -893,7 +894,6 @@ class AuthController extends GetxController {
     if (!base.endsWith('/')) base = '$base/';
 
     final fullUrl = '$base$cleanPath';
-    print('🖼️ Laravel Direct Image URL: $fullUrl');
     return fullUrl;
   }
 
@@ -910,8 +910,8 @@ class AuthController extends GetxController {
                 child: InteractiveViewer(
                   minScale: 0.5,
                   maxScale: 4.0,
-                  child: Image.network(
-                    imageUrl,
+                  child: AuthenticatedNetworkImage(
+                    url: imageUrl,
                     fit: BoxFit.contain,
                     loadingBuilder: (context, child, loadingProgress) {
                       if (loadingProgress == null) return child;

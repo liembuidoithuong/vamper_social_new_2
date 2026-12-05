@@ -1,27 +1,48 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/PostVisibility.php';
 
 $database = new Database();
 $db = $database->getConnection();
 
 $data = json_decode(file_get_contents("php://input"));
 
-if (empty($data->user_id) || empty($data->comment_id) || empty($data->type)) {
+if (!is_object($data)) {
     http_response_code(400);
     echo json_encode(["success" => false, "message" => "Incomplete data."]);
     exit;
 }
 
-$u = $data->user_id;
-$c = $data->comment_id;
-$type = $data->type; // 'like' or 'dislike'
-
 try {
+    $authenticatedUserId = authenticateApiUser($db);
+    $requestedUserId = filter_var($data->user_id ?? null, FILTER_VALIDATE_INT);
+    $c = filter_var($data->comment_id ?? null, FILTER_VALIDATE_INT);
+    $type = $data->type ?? null;
+    if (
+        !$requestedUserId || $requestedUserId !== $authenticatedUserId
+        || !$c || !is_string($type) || !in_array($type, ['like', 'dislike'], true)
+    ) {
+        http_response_code(400);
+        echo json_encode(["success" => false, "message" => "Comment interaction is invalid."]);
+        exit;
+    }
+
+    ensurePostVisibilitySchema($db);
+    $comment = $db->prepare('SELECT post_id FROM post_comments WHERE id = :comment_id LIMIT 1');
+    $comment->execute([':comment_id' => $c]);
+    $postId = $comment->fetchColumn();
+    if ($postId === false || !userCanViewPost($db, (int)$postId, $authenticatedUserId)) {
+        http_response_code(404);
+        echo json_encode(["success" => false, "message" => "Comment is unavailable."]);
+        exit;
+    }
+
     // 1. Check current interaction
     $stmt_check = $db->prepare("SELECT interaction_type FROM comment_interactions WHERE comment_id = :c AND user_id = :u");
     $stmt_check->bindParam(':c', $c);
-    $stmt_check->bindParam(':u', $u);
+    $stmt_check->bindValue(':u', $authenticatedUserId, PDO::PARAM_INT);
     $stmt_check->execute();
     $existing = $stmt_check->fetch(PDO::FETCH_ASSOC);
 
@@ -29,18 +50,18 @@ try {
         if ($existing['interaction_type'] == $type) {
             // Remove if same type
             $stmt_del = $db->prepare("DELETE FROM comment_interactions WHERE comment_id = :c AND user_id = :u");
-            $stmt_del->execute([':c' => $c, ':u' => $u]);
+            $stmt_del->execute([':c' => $c, ':u' => $authenticatedUserId]);
             $current_type = null;
         } else {
             // Switch type
             $stmt_upd = $db->prepare("UPDATE comment_interactions SET interaction_type = :t WHERE comment_id = :c AND user_id = :u");
-            $stmt_upd->execute([':t' => $type, ':c' => $c, ':u' => $u]);
+            $stmt_upd->execute([':t' => $type, ':c' => $c, ':u' => $authenticatedUserId]);
             $current_type = $type;
         }
     } else {
         // New interaction
         $stmt_ins = $db->prepare("INSERT INTO comment_interactions (comment_id, user_id, interaction_type) VALUES (:c, :u, :t)");
-        $stmt_ins->execute([':c' => $c, ':u' => $u, ':t' => $type]);
+        $stmt_ins->execute([':c' => $c, ':u' => $authenticatedUserId, ':t' => $type]);
         $current_type = $type;
     }
 

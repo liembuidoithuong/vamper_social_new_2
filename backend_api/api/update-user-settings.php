@@ -70,6 +70,21 @@ $allowed = [
     'settings_dark_mode',
 ];
 
+$submittedSettings = get_object_vars($settings);
+foreach ($submittedSettings as $key => $value) {
+    if (!in_array($key, $allowed, true)) {
+        continue;
+    }
+    if (!is_bool($value) && !in_array($value, [0, 1, '0', '1'], true)) {
+        http_response_code(400);
+        echo json_encode([
+            'success' => false,
+            'message' => 'Setting values must be boolean.',
+        ]);
+        exit();
+    }
+}
+
 $upsertSql = 'INSERT INTO user_settings (user_id, setting_key, setting_value)
     VALUES (:user_id, :setting_key, :setting_value)
     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()';
@@ -82,7 +97,14 @@ foreach ($allowed as $key) {
         continue;
     }
 
-    $value = (bool)$settings->$key;
+    $value = filter_var(
+        $settings->$key,
+        FILTER_VALIDATE_BOOLEAN,
+        FILTER_NULL_ON_FAILURE
+    );
+    if ($value === null) {
+        $value = (int)$settings->$key === 1;
+    }
     $jsonValue = json_encode($value, JSON_THROW_ON_ERROR);
     $stmt->execute([
         ':user_id' => $userId,

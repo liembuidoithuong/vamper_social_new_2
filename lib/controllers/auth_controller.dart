@@ -128,7 +128,15 @@ class AuthController extends GetxController {
       );
 
       if (response['success'] == true) {
-        final userData = UserModel.fromJson(response['data']['user']);
+        var loginResponse = response;
+        if (response['requires_two_factor'] == true) {
+          final verified = await _verifyTwoFactorLogin(
+            response['challenge_id']?.toString() ?? '',
+          );
+          if (verified == null) return false;
+          loginResponse = verified;
+        }
+        final userData = UserModel.fromJson(loginResponse['data']['user']);
 
         // 🛡️ ROLE-BASED HANDOVER LOGIC
         if (userData.role == 'admin') {
@@ -200,6 +208,75 @@ class AuthController extends GetxController {
       return false;
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _verifyTwoFactorLogin(
+    String challengeId,
+  ) async {
+    if (challengeId.isEmpty) {
+      errorMessage.value = 'The sign-in challenge is invalid.'.tr;
+      return null;
+    }
+
+    final codeController = TextEditingController();
+    try {
+      while (true) {
+        final code = await Get.dialog<String>(
+          AlertDialog(
+            title: Text('Authenticator verification'.tr),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Enter the six-digit code from your authenticator app.'.tr),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: codeController,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Authenticator code'.tr,
+                    counterText: '',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(),
+                child: Text('Cancel'.tr),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: codeController.text.trim()),
+                child: Text('Verify'.tr),
+              ),
+            ],
+          ),
+          barrierDismissible: false,
+        );
+        if (code == null) return null;
+        try {
+          return await _authService.verifyTwoFactorLogin(
+            challengeId: challengeId,
+            code: code,
+          );
+        } catch (error) {
+          final message = error.toString();
+          Get.snackbar(
+            'Authenticator verification failed'.tr,
+            message,
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: AppColors.error,
+            colorText: Colors.white,
+          );
+          if (message.toLowerCase().contains('challenge expired')) return null;
+          codeController.clear();
+        }
+      }
+    } finally {
+      codeController.dispose();
     }
   }
 
@@ -375,9 +452,17 @@ class AuthController extends GetxController {
       );
 
       if (response.data['success'] == true) {
-        final userData = UserModel.fromJson(response.data['data']['user']);
+        var loginResponse = Map<String, dynamic>.from(response.data as Map);
+        if (loginResponse['requires_two_factor'] == true) {
+          final verified = await _verifyTwoFactorLogin(
+            loginResponse['challenge_id']?.toString() ?? '',
+          );
+          if (verified == null) return false;
+          loginResponse = verified;
+        }
+        final userData = UserModel.fromJson(loginResponse['data']['user']);
         await _authService.saveAuthData(
-          response.data['data']['token'],
+          loginResponse['data']['token'],
           userData.toJson(),
         );
         currentUser.value = userData;

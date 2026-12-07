@@ -1,6 +1,7 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ApiAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -12,9 +13,39 @@ foreach (['active_profile_frame_id', 'active_party_frame_id'] as $column) {
     }
 }
 
-// Get user_id and optional viewer_id
+// Resolve the viewer from the bearer token; client-supplied IDs are not trusted.
 $user_id = isset($_GET['user_id']) ? $_GET['user_id'] : null;
-$viewer_id = isset($_GET['viewer_id']) ? $_GET['viewer_id'] : (isset($_GET['current_user_id']) ? $_GET['current_user_id'] : null);
+$viewer_id = null;
+$bearerToken = readBearerToken();
+if ($bearerToken !== null) {
+    try {
+        ensureApiTokensTable($db);
+        $viewerStmt = $db->prepare(
+            'SELECT t.user_id FROM api_tokens t
+             INNER JOIN users u ON u.id = t.user_id AND u.is_active = 1
+             LEFT JOIN device_installations d ON d.device_id = t.device_id
+            LEFT JOIN device_security_config c ON c.id = 1
+             WHERE t.token_hash = :token_hash
+               AND t.expires_at > UTC_TIMESTAMP()
+               AND (d.is_blocked IS NULL OR d.is_blocked = 0)
+              AND (
+                  t.device_id IS NOT NULL
+                  OR COALESCE(c.enforcement_enabled, 0) = 0
+              )
+             LIMIT 1'
+        );
+        $viewerStmt->execute([':token_hash' => hash('sha256', $bearerToken)]);
+        $authenticatedViewerId = $viewerStmt->fetchColumn();
+        if ($authenticatedViewerId !== false) {
+            $viewer_id = (int)$authenticatedViewerId;
+        }
+    } catch (PDOException $error) {
+        error_log('Unable to resolve profile viewer: ' . $error->getMessage());
+        http_response_code(500);
+        echo json_encode(["success" => false, "message" => "Unable to load profile."]);
+        exit;
+    }
+}
 
 if (empty($user_id)) {
     http_response_code(400);
@@ -42,7 +73,12 @@ if (!empty($viewer_id) && $viewer_id != $user_id) {
             echo json_encode(["success" => false, "is_blocked" => true, "message" => "This profile is unavailable due to user blocking."]);
             exit();
         }
-    } catch (Exception $e) {}
+    } catch (Throwable $error) {
+        error_log('Unable to verify profile block status: ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(["success" => false, "message" => "Unable to verify profile access."]);
+        exit;
+    }
 }
 
 try {
@@ -66,8 +102,31 @@ try {
 
     $isPrivateProfile = !empty($settings['settings_private_profile']) && (bool)$settings['settings_private_profile'];
     $isSelfProfile = !empty($viewer_id) && (int)$viewer_id === (int)$user_id;
+    $isMutualFollower = false;
+    if ($isPrivateProfile && !$isSelfProfile && $viewer_id !== null) {
+        $mutualFollowStmt = $db->prepare(
+            'SELECT
+                EXISTS(
+                    SELECT 1 FROM follows
+                    WHERE follower_id = :viewer_following
+                      AND followed_id = :profile_user_one
+                )
+                AND EXISTS(
+                    SELECT 1 FROM follows
+                    WHERE follower_id = :profile_user_two
+                      AND followed_id = :viewer_following_back
+                )'
+        );
+        $mutualFollowStmt->execute([
+            ':viewer_following' => $viewer_id,
+            ':profile_user_one' => $user_id,
+            ':profile_user_two' => $user_id,
+            ':viewer_following_back' => $viewer_id,
+        ]);
+        $isMutualFollower = (bool)$mutualFollowStmt->fetchColumn();
+    }
 
-    if ($isPrivateProfile && !$isSelfProfile && !empty($viewer_id)) {
+    if ($isPrivateProfile && !$isSelfProfile && !$isMutualFollower) {
         http_response_code(403);
         echo json_encode([
             "success" => false,

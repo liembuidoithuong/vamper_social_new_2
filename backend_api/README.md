@@ -81,6 +81,37 @@ these notices through its existing notification polling; a locked user can
 still read their own account notice, and the login error shows the latest
 lock reason. This is in-app notification delivery, not remote push.
 
+## Account security and app settings
+
+The app's notification switches control the in-app notification poller, which
+runs only while the app is active; they do not enable background push delivery.
+Account warnings, lock/unlock notices, and comment moderation notices remain
+visible when ordinary in-app notifications are disabled. The privacy switches
+for profile visibility, search discovery, online status, and direct messages
+are saved to the authenticated user's settings and enforced by their API
+endpoints. Private profiles cannot be viewed by unauthenticated visitors.
+
+Authenticator-based two-factor authentication is available from Settings.
+Before users can enable it, generate and configure a dedicated key in the
+PHP-FPM/Apache environment on every API host:
+
+```text
+VAMPER_TOTP_ENCRYPTION_KEY=<at least 32 random characters>
+```
+
+For example, generate a random value with `openssl rand -hex 32` and configure
+it in the server's environment manager; do not commit it or share it with the
+app. Keep the same key across API hosts and backups. Losing or changing it
+makes stored authenticator secrets unreadable, and two-factor sign-in will fail
+closed until the key is restored. Users must add the displayed key to an
+authenticator app and verify a current six-digit code to enable protection.
+Password and existing social sign-ins both require that code once enabled.
+The API database user also needs `CREATE` permission for the additive
+two-factor and login-challenge tables. Active sessions can be inspected and
+other API tokens revoked from Settings. Follower alerts are controlled by the
+follower switch; Party gifts and `party_*` alerts are controlled by the Party
+switch; critical account and moderation notices remain visible.
+
 ## AI moderation
 
 The **AI Kiểm Duyệt** admin tab supports OpenAI, Gemini, Anthropic, Mistral,

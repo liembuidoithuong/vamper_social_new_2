@@ -403,14 +403,16 @@ function sendGiftTransaction(
             $giftMessage['receiver_name'] = $receiverName;
         }
 
+        $notificationType = $contextType === 'party' ? 'party_gift' : 'gift';
         $notification = $db->prepare(
             'INSERT INTO notifications
                 (user_id, sender_id, type, title, body, is_read, created_at)
-             VALUES (:receiver_id, :sender_id, \'gift\', :title, :body, 0, UTC_TIMESTAMP())'
+             VALUES (:receiver_id, :sender_id, :type, :title, :body, 0, UTC_TIMESTAMP())'
         );
         $notification->execute([
             ':receiver_id' => $receiverId,
             ':sender_id' => $senderId,
+            ':type' => $notificationType,
             ':title' => 'You received a gift',
             ':body' => $gift['emoji'] . ' ' . $gift['name']
                 . ($contextType === 'party' ? ' in a Party' : ' in chat'),

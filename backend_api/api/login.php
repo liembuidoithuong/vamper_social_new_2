@@ -2,6 +2,7 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/TwoFactorAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -77,6 +78,21 @@ try {
             echo json_encode([
                 "success" => false,
                 "message" => getAccountDeactivationMessage($db, (int)$user['id'])
+            ]);
+            exit();
+        }
+
+        if (isTwoFactorEnabled($db, (int)$user['id'])) {
+            $challenge = createTwoFactorLoginChallenge(
+                $db,
+                (int)$user['id'],
+                $deviceId
+            );
+            echo json_encode([
+                'success' => true,
+                'requires_two_factor' => true,
+                'challenge_id' => $challenge,
+                'message' => 'Enter the code from your authenticator app.',
             ]);
             exit();
         }

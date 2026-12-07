@@ -160,6 +160,7 @@ class ChatController extends GetxController {
           final isAccountUnlocked = type == 'account_unlocked';
           final isCommentReview = type == 'comment_moderation_review';
           final isCommentApproved = type == 'comment_moderation_approved';
+          final isPartyNotification = type?.startsWith('party') ?? false;
           if ((isAccountLocked || isAccountUnlocked)
               && index != latestAccountStatusIndex) {
             continue;
@@ -169,7 +170,8 @@ class ChatController extends GetxController {
               && !isAccountLocked
               && !isAccountUnlocked
               && !isCommentReview
-              && !isCommentApproved) {
+              && !isCommentApproved
+              && !isPartyNotification) {
             continue;
           }
 

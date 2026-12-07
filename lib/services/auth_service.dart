@@ -74,18 +74,39 @@ class AuthService {
         },
       );
 
-      if (response.data['success'] == true) {
+      if (response.data['success'] == true &&
+          response.data['requires_two_factor'] != true) {
         await saveAuthData(
           response.data['data']['token'],
           response.data['data']['user'],
         );
-        return response.data;
-      } else {
-        throw response.data['message'] ?? 'Login failed';
       }
+      if (response.data['success'] == true) return response.data;
+      throw response.data['message'] ?? 'Login failed';
     } catch (e) {
       rethrow;
     }
+  }
+
+  Future<Map<String, dynamic>> verifyTwoFactorLogin({
+    required String challengeId,
+    required String code,
+  }) async {
+    final response = await _apiService.post(
+      ApiConstants.verifyTwoFactorLogin,
+      data: {'challenge_id': challengeId, 'code': code},
+    );
+    if (response.data is Map && response.data['success'] == true) {
+      final result = Map<String, dynamic>.from(response.data as Map);
+      await saveAuthData(
+        result['data']['token'],
+        result['data']['user'],
+      );
+      return result;
+    }
+    throw response.data is Map
+        ? response.data['message'] ?? 'Authenticator verification failed.'
+        : 'Authenticator verification failed.';
   }
 
   // Send OTP

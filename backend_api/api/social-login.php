@@ -2,6 +2,7 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/TwoFactorAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -42,6 +43,22 @@ try {
             $upd = $db->prepare("UPDATE users SET profile_photo = :photo, is_verified = 1 WHERE id = :id");
             $upd->execute([':photo' => $photo_url, ':id' => $user['id']]);
             $user['profile_photo'] = $photo_url;
+        }
+
+        if (isTwoFactorEnabled($db, (int)$user['id'])) {
+            $challenge = createTwoFactorLoginChallenge(
+                $db,
+                (int)$user['id'],
+                $deviceId
+            );
+            echo json_encode([
+                'success' => true,
+                'requires_two_factor' => true,
+                'challenge_id' => $challenge,
+                'is_new_user' => false,
+                'message' => 'Enter the code from your authenticator app.',
+            ]);
+            exit();
         }
 
         // User is only considered "new" if they haven't completed their gender/birthdate yet

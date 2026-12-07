@@ -2244,11 +2244,14 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
                         _selectAndPlayPartyMusic,
                       ),
                     if (isHost && !_supportsPartyMusic)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Text(
                           'Music sharing is currently Android only.'.tr,
-                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     if (isHost &&

@@ -95,6 +95,53 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     return null;
   }
 
+  String _localizedNetwork(String network) => switch (network) {
+    'Polygon PoS' => 'Polygon PoS'.tr,
+    'Polygon PoS Amoy (testnet)' => 'Polygon PoS Amoy (testnet)'.tr,
+    'Solana Mainnet' => 'Solana Mainnet'.tr,
+    'Solana Devnet (testnet)' => 'Solana Devnet (testnet)'.tr,
+    _ => network,
+  };
+
+  String _localizedNetworkWithChainId(String network, int? chainId) {
+    if (chainId == null) return _localizedNetwork(network);
+    return '@network (Chain ID @id)'.trParams({
+      'network': _localizedNetwork(network),
+      'id': '$chainId',
+    });
+  }
+
+  String _localizedTimeAgo(DateTime dateTime) {
+    final difference = DateTime.now().difference(dateTime);
+    if (difference.inSeconds < 60) return 'Just now'.tr;
+    if (difference.inMinutes < 60) {
+      return '@value m ago'.trParams({'value': '${difference.inMinutes}'});
+    }
+    if (difference.inHours < 24) {
+      return '@value h ago'.trParams({'value': '${difference.inHours}'});
+    }
+    if (difference.inDays == 1) return 'Yesterday'.tr;
+    if (difference.inDays < 7) {
+      return '@value d ago'.trParams({'value': '${difference.inDays}'});
+    }
+    return DateFormatter.formatTimeAgo(dateTime);
+  }
+
+  String _localizedPaymentMethodLabel(Map<String, dynamic> method) {
+    final id = method['id']?.toString();
+    final network = method['network']?.toString() ?? '';
+    final asset = method['asset']?.toString() ?? '';
+    if (id == 'polygon_usdc') {
+      return network.contains('testnet')
+          ? 'USDC - Polygon PoS Amoy (testnet)'.tr
+          : 'USDC - Polygon PoS'.tr;
+    }
+    if (id == 'solana_sol' || id == 'solana_usdc' || id == 'solana_usdt') {
+      return '$asset - ${_localizedNetwork(network)}';
+    }
+    return method['label']?.toString() ?? '';
+  }
+
   bool _isSolanaMethod(String paymentMethod, {String? assetType}) {
     final selectedType = _findPaymentMethod(
       paymentMethod,
@@ -156,12 +203,12 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           color: AppColors.primary,
           size: 42,
         ),
-        title: const Text('Reward received!'),
+        title: Text('Reward received!'.tr),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '+$coins Vamper Coins',
+              '+@coins Vamper Coins'.trParams({'coins': '$coins'}),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: AppColors.primary,
@@ -171,7 +218,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             ),
             if (balance != null) ...[
               const SizedBox(height: 8),
-              Text('New balance: $balance VPC'),
+              Text('New balance: @balance VPC'.trParams({
+                'balance': '$balance',
+              })),
             ],
           ],
         ),
@@ -180,7 +229,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
-            child: const Text('Great!'),
+            child: Text('Great!'.tr),
           ),
         ],
       ),
@@ -215,7 +264,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     if (config['test_mode'] != true && _rewardDailyLimitReached) {
       setState(() {
         _rewardAdMessage =
-            'You have reached today’s video limit. Please come back tomorrow.';
+            'You have reached today’s video limit. Please come back tomorrow.'
+                .tr;
         _rewardMessageSuccess = false;
       });
       return;
@@ -242,7 +292,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         if (session.data['success'] != true || session.data['data'] is! Map) {
           throw StateError(
             session.data['message']?.toString() ??
-                'Could not start the rewarded ad.',
+                'Could not start the rewarded ad.'.tr,
           );
         }
         final sessionData = Map<String, dynamic>.from(
@@ -251,7 +301,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         requestId = sessionData['request_id']?.toString();
         nonce = sessionData['custom_data']?.toString();
         if (requestId == null || nonce == null)
-          throw StateError('The reward session is invalid.');
+          throw StateError('The reward session is invalid.'.tr);
       }
 
       final platformConfig = config['platforms'] is Map
@@ -267,7 +317,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 : 'ca-app-pub-3940256099942544/5224354917')
           : configuredUnit;
       if (adUnitId.isEmpty)
-        throw StateError('Rewarded ads are not configured for this device.');
+        throw StateError('Rewarded ads are not configured for this device.'.tr);
 
       await RewardedAd.load(
         adUnitId: adUnitId,
@@ -283,7 +333,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       }
       if (loadedAd == null)
         throw StateError(
-          'The video ad is not available right now. Please try again later.',
+          'The video ad is not available right now. Please try again later.'.tr,
         );
       final ad = loadedAd!;
       if (!testMode) {
@@ -301,8 +351,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             setState(() {
               _isRewardAdBusy = !testMode && rewardEarned;
               _rewardAdMessage ??= testMode
-                  ? 'Test ad completed. Test ads do not add Vamper Coins.'
-                  : 'Ad finished. Waiting for the verified VPC reward…';
+                  ? 'Test ad completed. Test ads do not add Vamper Coins.'.tr
+                  : 'Ad finished. Waiting for the verified VPC reward…'.tr;
               _rewardMessageSuccess = false;
             });
           }
@@ -313,7 +363,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             setState(() {
               _isRewardAdBusy = false;
               _rewardAdMessage =
-                  'Unable to show the video ad. Please try again.';
+                  'Unable to show the video ad. Please try again.'.tr;
             });
         },
       );
@@ -324,7 +374,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             if (mounted)
               setState(() {
                 _rewardAdMessage =
-                    'Test ad completed. Test ads do not add Vamper Coins.';
+                    'Test ad completed. Test ads do not add Vamper Coins.'.tr;
                 _rewardMessageSuccess = false;
               });
           } else if (requestId != null) {
@@ -365,8 +415,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           if (mounted)
             setState(() {
               _isRewardAdBusy = false;
-              _rewardAdMessage =
-                  'You earned ${data['coins'] ?? expectedCoins} Vamper Coins!';
+              _rewardAdMessage = 'You earned @coins Vamper Coins!'.trParams({
+                'coins': '${data['coins'] ?? expectedCoins}',
+              });
               _rewardMessageSuccess = true;
             });
           await _loadRewardLimit();
@@ -386,7 +437,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               _isRewardAdBusy = false;
               _rewardAdMessage = _rewardDailyLimitReached
                   ? 'You have reached today’s rewarded video limit. No VPC was added.'
-                  : 'This reward session expired. No VPC was added; please try again.';
+                      .tr
+                  : 'This reward session expired. No VPC was added; please try again.'
+                      .tr;
               _rewardMessageSuccess = false;
             });
           }
@@ -401,7 +454,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       setState(() {
         _isRewardAdBusy = false;
         _rewardAdMessage =
-            'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.';
+            'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.'
+                .tr;
         _rewardMessageSuccess = false;
       });
   }
@@ -550,21 +604,22 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
     final shouldDelete = await showDialog<bool>(
       context: sheetContext,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove this checkout?'),
-        content: const Text(
+        title: Text('Remove this checkout?'.tr),
+        content: Text(
           'This removes the checkout from your list and it cannot be reopened. '
           'If you have already sent funds or started an on-chain payment, do '
-          'not remove it—your VPC may not be credited.',
+          'not remove it—your VPC may not be credited.'
+              .tr,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep order'),
+            child: Text('Keep order'.tr),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            child: const Text('Remove order'),
+            child: Text('Remove order'.tr),
           ),
         ],
       ),
@@ -604,13 +659,13 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         }
       });
       Get.snackbar(
-        'Checkout removed',
-        'The open top-up was removed.',
+        'Checkout removed'.tr,
+        'The open top-up was removed.'.tr,
         snackPosition: SnackPosition.BOTTOM,
       );
     } catch (error) {
       Get.snackbar(
-        'Unable to remove checkout',
+        'Unable to remove checkout'.tr,
         error.toString().replaceFirst('Bad state: ', ''),
         snackPosition: SnackPosition.BOTTOM,
       );
@@ -648,7 +703,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Top-up history',
+                                  'Top-up history'.tr,
                                   style: TextStyle(
                                     color: AppColors.textPrimary,
                                     fontSize: 19,
@@ -657,7 +712,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 ),
                                 SizedBox(height: 3),
                                 Text(
-                                  'Recent payments and open checkouts',
+                                  'Recent payments and open checkouts'.tr,
                                   style: TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: 12,
@@ -667,7 +722,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Refresh top-ups',
+                            tooltip: 'Refresh top-ups'.tr,
                             onPressed:
                                 _isLoadingOpenCryptoOrders ||
                                     _isLoadingMoreOpenCryptoOrders
@@ -693,7 +748,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                   ),
                           ),
                           IconButton(
-                            tooltip: 'Close',
+                            tooltip: 'Close'.tr,
                             onPressed: () => Navigator.pop(sheetContext),
                             icon: const Icon(Icons.close_rounded),
                           ),
@@ -773,8 +828,10 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                         child: Column(
                                           children: [
                                             Text(
-                                              'Could not load more top-ups: '
-                                              '$_openCryptoOrdersMoreError',
+                                              'Could not load more top-ups: @error'
+                                                  .trParams({
+                                                    'error': _openCryptoOrdersMoreError!,
+                                                  }),
                                               textAlign: TextAlign.center,
                                               style: const TextStyle(
                                                 color: AppColors.textSecondary,
@@ -796,7 +853,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                               icon: const Icon(
                                                 Icons.refresh_rounded,
                                               ),
-                                              label: const Text('Try again'),
+                                              label: Text('Try again'.tr),
                                             ),
                                           ],
                                         ),
@@ -860,7 +917,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Could not load top-ups: $_openCryptoOrdersError',
+              'Could not load top-ups: @error'.trParams({
+                'error': _openCryptoOrdersError!,
+              }),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: AppColors.textSecondary,
@@ -871,7 +930,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             OutlinedButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Try again'),
+              label: Text('Try again'.tr),
             ),
           ],
         ),
@@ -893,7 +952,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             ),
             SizedBox(height: 12),
             Text(
-              'No top-ups yet',
+              'No top-ups yet'.tr,
               style: TextStyle(
                 color: AppColors.textPrimary,
                 fontWeight: FontWeight.w700,
@@ -902,7 +961,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             ),
             SizedBox(height: 5),
             Text(
-              'Your completed and open top-ups will appear here.',
+              'Your completed and open top-ups will appear here.'.tr,
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
@@ -949,12 +1008,20 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         : '$expiresInMinutes min';
     final creditedTimeLabel = completedAt == null
         ? ''
-        : ' ${DateFormatter.formatTimeAgo(completedAt)}';
+        : ' ${_localizedTimeAgo(completedAt)}';
     final statusLabel = completed
-        ? '$network · Credited$creditedTimeLabel'
+        ? '@network · Credited@time'.trParams({
+            'network': _localizedNetwork('$network'),
+            'time': creditedTimeLabel,
+          })
         : expired
-        ? '$network · Expired — verify only if already paid'
-        : '$network · Expires in $expiresLabel';
+        ? '@network · Expired — verify only if already paid'.trParams({
+            'network': _localizedNetwork('$network'),
+          })
+        : '@network · Expires in @time'.trParams({
+            'network': _localizedNetwork('$network'),
+            'time': expiresLabel,
+          });
     final statusTextColor = completed
         ? AppColors.success
         : expired
@@ -1014,7 +1081,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 children: [
                   if (!completed) ...[
                     IconButton(
-                      tooltip: 'Remove checkout',
+                      tooltip: 'Remove checkout'.tr,
                       visualDensity: VisualDensity.compact,
                       onPressed: isDeleting ? null : onDelete,
                       icon: isDeleting
@@ -1033,10 +1100,10 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   ],
                   Text(
                     completed
-                        ? 'Done'
+                        ? 'Done'.tr
                         : expired
-                        ? 'Verify'
-                        : 'Resume',
+                        ? 'Verify'.tr
+                        : 'Resume'.tr,
                     style: TextStyle(
                       color: expired
                           ? AppColors.error
@@ -1274,25 +1341,25 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       {
         'coins': 100,
         'price': '4.99',
-        'label': 'Starter Pack',
+        'label':         'Starter Pack',
         'popular': false,
       },
       {
         'coins': 500,
         'price': '19.99',
-        'label': 'Popular Pack',
+        'label':         'Popular Pack',
         'popular': true,
       },
       {
         'coins': 1200,
         'price': '39.99',
-        'label': 'Best Value',
+        'label':         'Best Value',
         'popular': false,
       },
       {
         'coins': 3000,
         'price': '89.99',
-        'label': 'VIP Master',
+        'label':         'VIP Master',
         'popular': false,
       },
     ];
@@ -1302,8 +1369,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         elevation: 0,
-        title: const Text(
-          'Coin Store',
+        title: Text(
+          'Coin Store'.tr,
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
@@ -1316,7 +1383,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             clipBehavior: Clip.none,
             children: [
               IconButton(
-                tooltip: 'My top-ups',
+                tooltip: 'My top-ups'.tr,
                 onPressed: () => _showOpenCryptoOrdersSheet(authController),
                 icon: const Icon(
                   Icons.receipt_long_outlined,
@@ -1379,8 +1446,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'YOUR VPC BALANCE',
+                        Text(
+                          'YOUR VPC BALANCE'.tr,
                           style: TextStyle(
                             color: Colors.white70,
                             fontSize: 11,
@@ -1401,8 +1468,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Vamper Coins',
+                        Text(
+                          'Vamper Coins'.tr,
                           style: TextStyle(color: Colors.white70, fontSize: 13),
                         ),
                       ],
@@ -1445,17 +1512,17 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 Icons.storefront_rounded,
                 color: AppColors.primary,
               ),
-              label: const Text(
-                'Open Avatar & Frame Store 🛍️',
+              label: Text(
+                'Open Avatar & Frame Store 🛍️'.tr,
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
             ),
             const SizedBox(height: 24),
-            const Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Choose your coins',
+                  'Choose your coins'.tr,
                   style: TextStyle(
                     fontSize: 21,
                     fontWeight: FontWeight.bold,
@@ -1464,7 +1531,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Pick a package that suits you',
+                  'Pick a package that suits you'.tr,
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -1495,7 +1562,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Could not load payment settings: $_paymentSettingsError',
+                      'Could not load payment settings: @error'.trParams({
+                        'error': _paymentSettingsError!,
+                      }),
                       style: const TextStyle(
                         color: AppColors.error,
                         fontSize: 12,
@@ -1503,7 +1572,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     ),
                     TextButton(
                       onPressed: _loadPaymentSettings,
-                      child: const Text('Retry'),
+                      child: Text('Retry'.tr),
                     ),
                   ],
                 ),
@@ -1542,7 +1611,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                       child: Text(
                         _isSelectedTestnet
                             ? 'TESTNET ONLY: Test tokens have no real value. Use the selected test network only; never send mainnet funds.'
-                            : 'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.',
+                                .tr
+                            : 'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.'
+                                .tr,
                         style: TextStyle(
                           color: _isSelectedTestnet
                               ? AppColors.error
@@ -1566,13 +1637,14 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   color: AppColors.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Icon(Icons.info_outline, color: AppColors.textSecondary),
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Crypto top-ups are not available yet. Please try again later.',
+                        'Crypto top-ups are not available yet. Please try again later.'
+                            .tr,
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 12,
@@ -1588,7 +1660,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               DropdownButtonFormField<String>(
                 value: _selectedPaymentMethod,
                 decoration: InputDecoration(
-                  labelText: 'Payment method',
+                  labelText: 'Payment method'.tr,
                   prefixIcon: const Icon(
                     Icons.account_balance_wallet_outlined,
                     color: AppColors.primary,
@@ -1615,7 +1687,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     .map(
                       (method) => DropdownMenuItem<String>(
                         value: method['id']?.toString(),
-                        child: Text(method['label']?.toString() ?? ''),
+                        child: Text(_localizedPaymentMethodLabel(method)),
                       ),
                     )
                     .toList(),
@@ -1640,7 +1712,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   children: [
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Row(
                             children: [
                               Icon(
@@ -1650,7 +1722,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               ),
                               SizedBox(width: 8),
                               Text(
-                                'Market prices',
+                                'Market prices'.tr,
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.textPrimary,
@@ -1661,7 +1733,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Refresh market prices',
+                          tooltip: 'Refresh market prices'.tr,
                           visualDensity: VisualDensity.compact,
                           onPressed: _isRefreshingMarketPrices
                               ? null
@@ -1750,8 +1822,11 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
                           displayedMarketPrices.isEmpty
-                              ? 'Live market prices unavailable: $_marketPricesError'
-                              : 'Could not refresh prices: $_marketPricesError',
+                              ? 'Live market prices unavailable: @error'
+                                    .trParams({'error': _marketPricesError!})
+                              : 'Could not refresh prices: @error'.trParams({
+                                  'error': _marketPricesError!,
+                                }),
                           style: const TextStyle(
                             color: AppColors.error,
                             fontSize: 12,
@@ -1760,8 +1835,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                       )
                     else if (displayedMarketPrices.isEmpty &&
                         !_isRefreshingMarketPrices)
-                      const Text(
-                        'Current market prices are unavailable.',
+                      Text(
+                        'Current market prices are unavailable.'.tr,
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 12,
@@ -1772,7 +1847,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                       Text(
                         _isSelectedTestnet
                             ? 'Mainnet price references only. Testnet tokens have no real market value.'
-                            : 'Reference prices. A SOL checkout locks its quote when the order is created.',
+                                .tr
+                            : 'Reference prices. A SOL checkout locks its quote when the order is created.'
+                                .tr,
                         style: const TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 11,
@@ -1784,7 +1861,11 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          'Updated ${latestMarketPriceUpdate?.toUtc().toIso8601String() ?? 'unknown'}',
+                          'Updated @time'.trParams({
+                            'time':
+                                latestMarketPriceUpdate?.toUtc().toIso8601String() ??
+                                'unknown'.tr,
+                          }),
                           style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 10,
@@ -1863,8 +1944,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                     bottomLeft: Radius.circular(12),
                                   ),
                                 ),
-                                child: const Text(
-                                  'POPULAR',
+                                child: Text(
+                                  'POPULAR'.tr,
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 10,
@@ -1899,7 +1980,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 ),
                                 const SizedBox(height: 9),
                                 Text(
-                                  '${pkg['coins']} Coins',
+                                  '@coins Coins'.trParams({
+                                    'coins': '${pkg['coins']}',
+                                  }),
                                   style: const TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.bold,
@@ -1908,7 +1991,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  pkg['label'] as String,
+                                  (pkg['label'] as String).tr,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: AppColors.textSecondary,
@@ -1959,8 +2042,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
               ),
               onPressed: () => Get.to(() => const StoreScreen()),
               icon: const Icon(Icons.storefront),
-              label: const Text(
-                'Visit Avatar & Frame Store 💎',
+              label: Text(
+                'Visit Avatar & Frame Store 💎'.tr,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
@@ -2016,8 +2099,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Watch a video, earn VPC',
+                    Text(
+                      'Watch a video, earn VPC'.tr,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -2026,8 +2109,10 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     const SizedBox(height: 3),
                     Text(
                       testMode
-                          ? 'Test ad · no VPC is credited'
-                          : '$coins Vamper Coins per completed ad',
+                          ? 'Test ad · no VPC is credited'.tr
+                          : '@coins Vamper Coins per completed ad'.trParams({
+                              'coins': '$coins',
+                            }),
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
@@ -2043,8 +2128,15 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
             const SizedBox(height: 10),
             Text(
               _rewardedDailyLimit == 0
-                  ? 'Completed today: $_rewardedUsedToday videos · No daily limit'
-                  : 'Today: $_rewardedUsedToday/$_rewardedDailyLimit videos · ${(_rewardedDailyLimit - _rewardedUsedToday).clamp(0, _rewardedDailyLimit)} remaining',
+                  ? 'Completed today: @count videos · No daily limit'.trParams({
+                      'count': '$_rewardedUsedToday',
+                    })
+                  : 'Today: @used/@limit videos · @remaining remaining'.trParams({
+                      'used': '$_rewardedUsedToday',
+                      'limit': '$_rewardedDailyLimit',
+                      'remaining':
+                          '${(_rewardedDailyLimit - _rewardedUsedToday).clamp(0, _rewardedDailyLimit)}',
+                    }),
               style: TextStyle(
                 color: limitReached
                     ? AppColors.primary
@@ -2068,8 +2160,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           ],
           if (unsupported) ...[
             const SizedBox(height: 12),
-            const Text(
-              'Rewarded videos are available in the Android and iOS apps.',
+            Text(
+              'Rewarded videos are available in the Android and iOS apps.'.tr,
               style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
           ] else ...[
@@ -2103,10 +2195,10 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     : const Icon(Icons.play_arrow_rounded),
                 label: Text(
                   _isRewardAdBusy
-                      ? 'Loading / verifying ad…'
+                      ? 'Loading / verifying ad…'.tr
                       : limitReached
-                      ? 'Daily limit reached'
-                      : 'Watch video',
+                      ? 'Daily limit reached'.tr
+                      : 'Watch video'.tr,
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -2236,7 +2328,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
         coins: coins,
         amount: amount!,
         asset: asset,
-        network: chainId == null ? network : '$network (Chain ID $chainId)',
+        network: _localizedNetworkWithChainId(network, chainId),
         tokenMint: tokenMint,
         solPriceUsd: order['sol_price_usd']?.toString(),
         paymentMethod: paymentMethod,
@@ -2373,7 +2465,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
       coins: coins,
       amount: amount!,
       asset: asset!,
-      network: chainId == null ? network! : '$network (Chain ID $chainId)',
+      network: _localizedNetworkWithChainId(network!, chainId),
       tokenMint: tokenMint == null || tokenMint.isEmpty ? null : tokenMint,
       solPriceUsd: order['sol_price_usd']?.toString(),
       paymentMethod: paymentMethod!,
@@ -2454,9 +2546,16 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
           final isOrderExpired = orderHasExpired;
           final remainingLabel = remainingMinutes >= 60
               ? remainingMinutes % 60 == 0
-                    ? '${remainingMinutes ~/ 60} hours'
-                    : '${remainingMinutes ~/ 60} hours ${remainingMinutes % 60} minutes'
-              : '$remainingMinutes minutes';
+                    ? '@hours hours'.trParams({
+                        'hours': '${remainingMinutes ~/ 60}',
+                      })
+                    : '@hours hours @minutes minutes'.trParams({
+                        'hours': '${remainingMinutes ~/ 60}',
+                        'minutes': '${remainingMinutes % 60}',
+                      })
+              : '@minutes minutes'.trParams({
+                  'minutes': '$remainingMinutes',
+                });
           final verificationColor = paymentCompleted
               ? AppColors.success
               : verificationMessageIsError
@@ -2503,7 +2602,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pay with $asset',
+                        'Pay with @asset'.trParams({'asset': asset}),
                         style: const TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 19,
@@ -2511,7 +2610,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                         ),
                       ),
                       Text(
-                        'Crypto checkout details',
+                        'Crypto checkout details'.tr,
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 12,
@@ -2545,7 +2644,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '$coins Vamper Coins',
+                                '@coins Vamper Coins'.trParams({
+                                  'coins': '$coins',
+                                }),
                                 style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -2555,8 +2656,14 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               const SizedBox(height: 3),
                               Text(
                                 isOrderExpired
-                                    ? 'Order amount: $amount $asset'
-                                    : 'Send exactly $amount $asset',
+                                    ? 'Order amount: @amount @asset'.trParams({
+                                        'amount': amount,
+                                        'asset': asset,
+                                      })
+                                    : 'Send exactly @amount @asset'.trParams({
+                                        'amount': amount,
+                                        'asset': asset,
+                                      }),
                                 style: const TextStyle(
                                   fontSize: 14,
                                   color: AppColors.primary,
@@ -2567,7 +2674,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Copy exact amount',
+                          tooltip: 'Copy exact amount'.tr,
                           visualDensity: VisualDensity.compact,
                           onPressed: isOrderExpired
                               ? null
@@ -2619,7 +2726,11 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               Text(
                                 isOrderExpired
                                     ? 'Expired · verify only if already paid before expiry'
-                                    : 'Valid for $remainingLabel · exact amount required',
+                                        .tr
+                                    : 'Valid for @time · exact amount required'
+                                          .trParams({
+                                            'time': remainingLabel,
+                                          }),
                                 style: const TextStyle(
                                   color: AppColors.textSecondary,
                                   fontSize: 11,
@@ -2639,7 +2750,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                         color: AppColors.primary.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: const Row(
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
@@ -2650,7 +2761,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.',
+                              'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.'
+                                  .tr,
                               style: TextStyle(
                                 color: AppColors.textSecondary,
                                 fontSize: 11,
@@ -2665,7 +2777,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   if (asset == 'SOL' && solPriceUsd != null) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'Order quote: 1 SOL = \$$solPriceUsd USD',
+                      'Order quote: 1 SOL = @price USD'.trParams({
+                        'price': solPriceUsd,
+                      }),
                       style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 11,
@@ -2675,9 +2789,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Recipient address',
+                          'Recipient address'.tr,
                           style: TextStyle(
                             color: AppColors.textPrimary,
                             fontWeight: FontWeight.w700,
@@ -2694,7 +2808,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 );
                               },
                         icon: const Icon(Icons.copy_rounded, size: 15),
-                        label: const Text('Copy'),
+                        label: Text('Copy'.tr),
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
                         ),
@@ -2723,9 +2837,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     const SizedBox(height: 12),
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Token mint',
+                            'Token mint'.tr,
                             style: TextStyle(
                               color: AppColors.textPrimary,
                               fontWeight: FontWeight.w700,
@@ -2742,7 +2856,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                   );
                                 },
                           icon: const Icon(Icons.copy_rounded, size: 15),
-                          label: const Text('Copy'),
+                          label: Text('Copy'.tr),
                           style: TextButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                           ),
@@ -2803,11 +2917,15 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           child: Text(
                             isOrderExpired
                                 ? 'ORDER EXPIRED: Do not send funds now. If you already paid before expiry, paste that transaction signature to verify it.'
+                                      .tr
                                 : isTestnet
                                 ? 'TESTNET ONLY: Test tokens have no real value. Never send mainnet funds.'
+                                      .tr
                                 : isSolana
-                                ? 'Send only $asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.'
-                                : 'Send only $asset on this network. POL is also needed for network fees. Transfers are usually irreversible.',
+                                ? 'Send only @asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.'
+                                      .trParams({'asset': asset})
+                                : 'Send only @asset on this network. POL is also needed for network fees. Transfers are usually irreversible.'
+                                      .trParams({'asset': asset}),
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.35,
@@ -2829,8 +2947,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     enabled: !isVerifying && !paymentCompleted,
                     decoration: InputDecoration(
                       labelText: isSolana
-                          ? 'Solana transaction signature'
-                          : 'Transaction hash',
+                          ? 'Solana transaction signature'.tr
+                          : 'Transaction hash'.tr,
                       hintText: isSolana ? 'Base58 signature' : '0x...',
                       prefixIcon: const Icon(
                         Icons.receipt_long_outlined,
@@ -2860,7 +2978,9 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                   Text(
                     isOrderExpired
                         ? 'Only transactions sent before this order expired can be verified and credited.'
-                        : 'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.',
+                              .tr
+                        : 'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.'
+                              .tr,
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
@@ -2911,7 +3031,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                         color: AppColors.primary.withValues(alpha: 0.07),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
                           SizedBox(
                             width: 17,
@@ -2924,7 +3044,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Checking with the network. Please do not send the payment again.',
+                              'Checking with the network. Please do not send the payment again.'
+                                  .tr,
                               style: TextStyle(
                                 fontSize: 11,
                                 color: AppColors.textSecondary,
@@ -2952,7 +3073,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                     vertical: 13,
                   ),
                 ),
-                child: const Text('Close'),
+                child: Text('Close'.tr),
               ),
               ElevatedButton(
                 onPressed: isVerifying
@@ -2975,7 +3096,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           setDialogState(() {
                             verificationMessageIsError = true;
                             verificationMessage =
-                                'Enter the full transaction signature from your wallet.';
+                                'Enter the full transaction signature from your wallet.'
+                                    .tr;
                           });
                           return;
                         }
@@ -3014,8 +3136,12 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 verificationMessage =
                                     'The network is temporarily unavailable. '
                                     'Retrying verification '
-                                    '($automaticRetries/$maxAutomaticRetries). '
-                                    'Do not send the payment again.';
+                                    '(@attempt/@max). '
+                                    'Do not send the payment again.'
+                                        .trParams({
+                                          'attempt': '$automaticRetries',
+                                          'max': '$maxAutomaticRetries',
+                                        });
                               });
                               await Future.delayed(retryDelay);
                               if (!dialogContext.mounted) return;
@@ -3034,12 +3160,15 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                             setDialogState(() {
                               verificationMessageIsError = false;
                               final statusMessage =
-                                  result['message']?.toString() ??
-                                  'Payment is still confirming.';
+                                  result['message']?.toString().tr ??
+                                  'Payment is still confirming.'.tr;
                               verificationMessage =
-                                  '$statusMessage Automatically checking again '
-                                  '($automaticRetries/$maxAutomaticRetries). '
-                                  'Do not send the payment again.';
+                                  '@status Automatically checking again (@attempt/@max). Do not send the payment again.'
+                                      .trParams({
+                                        'status': statusMessage,
+                                        'attempt': '$automaticRetries',
+                                        'max': '$maxAutomaticRetries',
+                                      });
                             });
                             await Future.delayed(retryDelay);
                             if (!dialogContext.mounted) return;
@@ -3057,10 +3186,16 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               verificationMessageIsError = false;
                               verificationMessage =
                                   result['balance_cache_warning'] == true
-                                  ? 'Payment verified and credited. The balance is $balance coins, but the app could not save it locally. Reopen the wallet to refresh.'
+                                  ? 'Payment verified and credited. The balance is @balance coins, but the app could not save it locally. Reopen the wallet to refresh.'
+                                        .trParams({'balance': '$balance'})
                                   : alreadyProcessed
-                                  ? 'This payment was already processed. Your balance is $balance coins.'
-                                  : 'Payment verified! $coins coins were added. Your balance is now $balance.';
+                                  ? 'This payment was already processed. Your balance is @balance coins.'
+                                        .trParams({'balance': '$balance'})
+                                  : 'Payment verified! @coins coins were added. Your balance is now @balance.'
+                                        .trParams({
+                                          'coins': '$coins',
+                                          'balance': '$balance',
+                                        });
                             });
                           } else if (status == 'pending' ||
                               status == 'confirming') {
@@ -3072,16 +3207,22 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               isVerifying = false;
                               verificationMessageIsError = false;
                               verificationMessage =
-                                  result['message']?.toString() ??
+                                  result['message']?.toString().tr ??
                                   (confirmations != null &&
                                           requiredConfirmations != null
-                                      ? 'Payment is still confirming ($confirmations/$requiredConfirmations). Keep this signature and try again shortly.'
-                                      : 'The network has not finalized this transaction yet. Keep this signature and try again shortly.');
+                                      ? 'Payment is still confirming (@confirmations/@required). Keep this signature and try again shortly.'
+                                            .trParams({
+                                              'confirmations': confirmations,
+                                              'required': requiredConfirmations,
+                                            })
+                                      : 'The network has not finalized this transaction yet. Keep this signature and try again shortly.'
+                                            .tr);
                               if (automaticRetries >= maxAutomaticRetries) {
                                 verificationMessage =
-                                    '$verificationMessage Automatic checks '
-                                    'have paused; you can verify again shortly '
-                                    'with the same signature.';
+                                    '@message Automatic checks have paused; you can verify again shortly with the same signature.'
+                                        .trParams({
+                                          'message': verificationMessage!,
+                                        });
                               }
                             });
                           } else {
@@ -3089,7 +3230,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                               isVerifying = false;
                               verificationMessageIsError = true;
                               verificationMessage =
-                                  'The server returned an unexpected payment status. You can retry verification with this signature.';
+                                  'The server returned an unexpected payment status. You can retry verification with this signature.'
+                                      .tr;
                             });
                           }
                         } catch (error) {
@@ -3104,7 +3246,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                                 '',
                               );
                               verificationMessage =
-                                  '$message\nIf you retry, use the same signature; do not send the payment again.';
+                                  '@message\nIf you retry, use the same signature; do not send the payment again.'
+                                      .trParams({'message': message});
                             });
                           }
                         } finally {
@@ -3140,7 +3283,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                           const Icon(Icons.verified_rounded, size: 18),
                           const SizedBox(width: 7),
                           Text(
-                            paymentCompleted ? 'Done' : 'Verify payment',
+                            paymentCompleted ? 'Done'.tr : 'Verify payment'.tr,
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ],

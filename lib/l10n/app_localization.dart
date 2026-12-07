@@ -993,11 +993,828 @@ class AppTranslations extends Translations {
         'Le partage de musique est actuellement disponible pour l’hôte sur Android. Cette fonction utilise le partage d’écran : lisez l’avertissement avant de commencer et ne diffusez que des fichiers audio que vous êtes autorisé à utiliser.',
   };
 
+  static const _walletEnglish = {
+    'Coin Store': 'Coin Store',
+    'YOUR VPC BALANCE': 'YOUR VPC BALANCE',
+    'Choose your coins': 'Choose your coins',
+    'Pick a package that suits you': 'Pick a package that suits you',
+    'Payment method': 'Payment method',
+    'Market prices': 'Market prices',
+    'Current market prices are unavailable.':
+        'Current market prices are unavailable.',
+    'Refresh market prices': 'Refresh market prices',
+    'My top-ups': 'My top-ups',
+    'Top-up history': 'Top-up history',
+    'Recent payments and open checkouts':
+        'Recent payments and open checkouts',
+    'Refresh top-ups': 'Refresh top-ups',
+    'No top-ups yet': 'No top-ups yet',
+    'Your completed and open top-ups will appear here.':
+        'Your completed and open top-ups will appear here.',
+    'Remove this checkout?': 'Remove this checkout?',
+    'This removes the checkout from your list and it cannot be reopened. If you have already sent funds or started an on-chain payment, do not remove it—your VPC may not be credited.':
+        'This removes the checkout from your list and it cannot be reopened. If you have already sent funds or started an on-chain payment, do not remove it—your VPC may not be credited.',
+    'Keep order': 'Keep order',
+    'Remove order': 'Remove order',
+    'Checkout removed': 'Checkout removed',
+    'The open top-up was removed.': 'The open top-up was removed.',
+    'Unable to remove checkout': 'Unable to remove checkout',
+    'Remove checkout': 'Remove checkout',
+    'Done': 'Done',
+    'Resume': 'Resume',
+    'Verify': 'Verify',
+    'Crypto checkout details': 'Crypto checkout details',
+    'Pay with @asset': 'Pay with @asset',
+    '@coins Vamper Coins': '@coins Vamper Coins',
+    'Order amount: @amount @asset': 'Order amount: @amount @asset',
+    'Send exactly @amount @asset': 'Send exactly @amount @asset',
+    'Copy exact amount': 'Copy exact amount',
+    'Copy': 'Copy',
+    'Recipient address': 'Recipient address',
+    'Token mint': 'Token mint',
+    'Valid for @time · exact amount required':
+        'Valid for @time · exact amount required',
+    'Expired · verify only if already paid before expiry':
+        'Expired · verify only if already paid before expiry',
+    'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.':
+        'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.',
+    'Order quote: 1 SOL = @price USD': 'Order quote: 1 SOL = @price USD',
+    'ORDER EXPIRED: Do not send funds now. If you already paid before expiry, paste that transaction signature to verify it.':
+        'ORDER EXPIRED: Do not send funds now. If you already paid before expiry, paste that transaction signature to verify it.',
+    'TESTNET ONLY: Test tokens have no real value. Never send mainnet funds.':
+        'TESTNET ONLY: Test tokens have no real value. Never send mainnet funds.',
+    'Send only @asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.':
+        'Send only @asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.',
+    'Send only @asset on this network. POL is also needed for network fees. Transfers are usually irreversible.':
+        'Send only @asset on this network. POL is also needed for network fees. Transfers are usually irreversible.',
+    'Solana transaction signature': 'Solana transaction signature',
+    'Transaction hash': 'Transaction hash',
+    'Base58 signature': 'Base58 signature',
+    'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.':
+        'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.',
+    'Only transactions sent before this order expired can be verified and credited.':
+        'Only transactions sent before this order expired can be verified and credited.',
+    'Checking with the network. Please do not send the payment again.':
+        'Checking with the network. Please do not send the payment again.',
+    'Close': 'Close',
+    'Enter the full transaction signature from your wallet.':
+        'Enter the full transaction signature from your wallet.',
+    'Verify payment': 'Verify payment',
+    'Payment is still confirming.': 'Payment is still confirming.',
+    'The network has not finalized this transaction yet. Keep this signature and try again shortly.':
+        'The network has not finalized this transaction yet. Keep this signature and try again shortly.',
+    'The network is temporarily unavailable. Retrying verification (@attempt/@max). Do not send the payment again.':
+        'The network is temporarily unavailable. Retrying verification (@attempt/@max). Do not send the payment again.',
+    '@status Automatically checking again (@attempt/@max). Do not send the payment again.':
+        '@status Automatically checking again (@attempt/@max). Do not send the payment again.',
+    'Payment is still confirming (@confirmations/@required). Keep this signature and try again shortly.':
+        'Payment is still confirming (@confirmations/@required). Keep this signature and try again shortly.',
+    'Payment verified and credited. The balance is @balance coins, but the app could not save it locally. Reopen the wallet to refresh.':
+        'Payment verified and credited. The balance is @balance coins, but the app could not save it locally. Reopen the wallet to refresh.',
+    'This payment was already processed. Your balance is @balance coins.':
+        'This payment was already processed. Your balance is @balance coins.',
+    'Payment verified! @coins coins were added. Your balance is now @balance.':
+        'Payment verified! @coins coins were added. Your balance is now @balance.',
+    'The server returned an unexpected payment status. You can retry verification with this signature.':
+        'The server returned an unexpected payment status. You can retry verification with this signature.',
+    '@message\nIf you retry, use the same signature; do not send the payment again.':
+        '@message\nIf you retry, use the same signature; do not send the payment again.',
+    '@message Automatic checks have paused; you can verify again shortly with the same signature.':
+        '@message Automatic checks have paused; you can verify again shortly with the same signature.',
+    '@hours hours': '@hours hours',
+    '@hours hours @minutes minutes': '@hours hours @minutes minutes',
+    '@minutes minutes': '@minutes minutes',
+    '@network · Credited@time': '@network · Credited@time',
+    '@network · Expired — verify only if already paid':
+        '@network · Expired — verify only if already paid',
+    '@network · Expires in @time': '@network · Expires in @time',
+    '@coins Coins': '@coins Coins',
+    'Starter Pack': 'Starter Pack',
+    'Popular Pack': 'Popular Pack',
+    'Best Value': 'Best Value',
+    'VIP Master': 'VIP Master',
+    'POPULAR': 'POPULAR',
+    'Open Avatar & Frame Store 🛍️': 'Open Avatar & Frame Store 🛍️',
+    'Visit Avatar & Frame Store 💎': 'Visit Avatar & Frame Store 💎',
+    'Crypto top-ups are not available yet. Please try again later.':
+        'Crypto top-ups are not available yet. Please try again later.',
+    'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.':
+        'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.',
+    'TESTNET ONLY: Test tokens have no real value. Use the selected test network only; never send mainnet funds.':
+        'TESTNET ONLY: Test tokens have no real value. Use the selected test network only; never send mainnet funds.',
+    'Mainnet price references only. Testnet tokens have no real market value.':
+        'Mainnet price references only. Testnet tokens have no real market value.',
+    'Reference prices. A SOL checkout locks its quote when the order is created.':
+        'Reference prices. A SOL checkout locks its quote when the order is created.',
+    'Updated @time': 'Updated @time',
+    'Watch a video, earn VPC': 'Watch a video, earn VPC',
+    'Test ad · no VPC is credited': 'Test ad · no VPC is credited',
+    '@coins Vamper Coins per completed ad':
+        '@coins Vamper Coins per completed ad',
+    'Completed today: @count videos · No daily limit':
+        'Completed today: @count videos · No daily limit',
+    'Today: @used/@limit videos · @remaining remaining':
+        'Today: @used/@limit videos · @remaining remaining',
+    'Rewarded videos are available in the Android and iOS apps.':
+        'Rewarded videos are available in the Android and iOS apps.',
+    'Loading / verifying ad…': 'Loading / verifying ad…',
+    'Daily limit reached': 'Daily limit reached',
+    'Watch video': 'Watch video',
+    'Reward received!': 'Reward received!',
+    'New balance: @balance VPC': 'New balance: @balance VPC',
+    'Great!': 'Great!',
+    'You have reached today’s video limit. Please come back tomorrow.':
+        'You have reached today’s video limit. Please come back tomorrow.',
+    'Could not start the rewarded ad.': 'Could not start the rewarded ad.',
+    'The reward session is invalid.': 'The reward session is invalid.',
+    'Rewarded ads are not configured for this device.':
+        'Rewarded ads are not configured for this device.',
+    'The video ad is not available right now. Please try again later.':
+        'The video ad is not available right now. Please try again later.',
+    'Test ad completed. Test ads do not add Vamper Coins.':
+        'Test ad completed. Test ads do not add Vamper Coins.',
+    'Ad finished. Waiting for the verified VPC reward…':
+        'Ad finished. Waiting for the verified VPC reward…',
+    'Unable to show the video ad. Please try again.':
+        'Unable to show the video ad. Please try again.',
+    'You earned @coins Vamper Coins!': 'You earned @coins Vamper Coins!',
+    'You have reached today’s rewarded video limit. No VPC was added.':
+        'You have reached today’s rewarded video limit. No VPC was added.',
+    'This reward session expired. No VPC was added; please try again.':
+        'This reward session expired. No VPC was added; please try again.',
+    'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.':
+        'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.',
+    'Top Up': 'Top Up',
+    'Item Store 🛍️': 'Item Store 🛍️',
+    'Frames 🖼️': 'Frames 🖼️',
+    'Avatars 👤': 'Avatars 👤',
+    'Insufficient Coins 🪙': 'Insufficient Coins 🪙',
+    'You need @price VPC coins to buy "@item". Your current balance is @balance coins.':
+        'You need @price VPC coins to buy "@item". Your current balance is @balance coins.',
+    'Recharge Coins': 'Recharge Coins',
+    'Get Free Item 🎁': 'Get Free Item 🎁',
+    'Purchase Item 🛍️': 'Purchase Item 🛍️',
+    'Claim "@item" for FREE?': 'Claim "@item" for FREE?',
+    'Buy "@item" for @price VPC coins?': 'Buy "@item" for @price VPC coins?',
+    'Claim Now': 'Claim Now',
+    'Confirm Purchase': 'Confirm Purchase',
+    'Acquired! 🎉': 'Acquired! 🎉',
+    'You got @item. Equipping now...': 'You got @item. Equipping now...',
+    'Purchase failed': 'Purchase failed',
+    'Equipped! ⚡': 'Equipped! ⚡',
+    'Item equipped successfully': 'Item equipped successfully',
+    'Could not equip item': 'Could not equip item',
+    'Could not equip this item': 'Could not equip this item',
+    'Item Store': 'Item Store',
+    'No items in this category yet': 'No items in this category yet',
+    'FREE 🎉': 'FREE 🎉',
+    'Equipped ⚡': 'Equipped ⚡',
+    'Equip ⚡': 'Equip ⚡',
+    'Get Free': 'Get Free',
+    'Buy': 'Buy',
+    'Polygon PoS': 'Polygon PoS',
+    'Polygon PoS Amoy (testnet)': 'Polygon PoS Amoy (testnet)',
+    'Solana Mainnet': 'Solana Mainnet',
+    'Solana Devnet (testnet)': 'Solana Devnet (testnet)',
+    'USDC - Polygon PoS': 'USDC - Polygon PoS',
+    'USDC - Polygon PoS Amoy (testnet)':
+        'USDC - Polygon PoS Amoy (testnet)',
+    'Vamper Coins': 'Vamper Coins',
+    'Could not load more top-ups: @error': 'Could not load more top-ups: @error',
+    'Could not load top-ups: @error': 'Could not load top-ups: @error',
+    'Could not load payment settings: @error':
+        'Could not load payment settings: @error',
+    'Live market prices unavailable: @error':
+        'Live market prices unavailable: @error',
+    'Could not refresh prices: @error': 'Could not refresh prices: @error',
+    'Retry': 'Retry',
+    'Error': 'Error',
+    'unknown': 'unknown',
+    'Just now': 'Just now',
+    '@value m ago': '@value m ago',
+    '@value h ago': '@value h ago',
+    'Yesterday': 'Yesterday',
+    '@value d ago': '@value d ago',
+    '+@coins Vamper Coins': '+@coins Vamper Coins',
+    '@balance VPC Coins': '@balance VPC Coins',
+    '@network (Chain ID @id)': '@network (Chain ID @id)',
+  };
+
+  static const _walletVietnamese = {
+    'Coin Store': 'Cửa hàng xu',
+    'YOUR VPC BALANCE': 'SỐ DƯ VPC CỦA BẠN',
+    'Choose your coins': 'Chọn gói xu',
+    'Pick a package that suits you': 'Chọn gói phù hợp với bạn',
+    'Payment method': 'Phương thức thanh toán',
+    'Market prices': 'Giá thị trường',
+    'Current market prices are unavailable.': 'Hiện không có giá thị trường.',
+    'Refresh market prices': 'Làm mới giá thị trường',
+    'My top-ups': 'Lịch sử nạp xu',
+    'Top-up history': 'Lịch sử nạp xu',
+    'Recent payments and open checkouts': 'Các khoản thanh toán gần đây và đơn nạp đang mở',
+    'Refresh top-ups': 'Làm mới lịch sử nạp',
+    'No top-ups yet': 'Chưa có giao dịch nạp xu',
+    'Your completed and open top-ups will appear here.':
+        'Các giao dịch nạp đã hoàn tất và đang mở sẽ hiển thị tại đây.',
+    'Remove this checkout?': 'Xóa đơn nạp này?',
+    'This removes the checkout from your list and it cannot be reopened. If you have already sent funds or started an on-chain payment, do not remove it—your VPC may not be credited.':
+        'Thao tác này sẽ xóa đơn nạp khỏi danh sách và không thể mở lại. Nếu bạn đã gửi tiền hoặc bắt đầu thanh toán trên blockchain, đừng xóa đơn vì VPC có thể không được cộng.',
+    'Keep order': 'Giữ đơn',
+    'Remove order': 'Xóa đơn',
+    'Checkout removed': 'Đã xóa đơn nạp',
+    'The open top-up was removed.': 'Đã xóa đơn nạp đang mở.',
+    'Unable to remove checkout': 'Không thể xóa đơn nạp',
+    'Remove checkout': 'Xóa đơn nạp',
+    'Done': 'Hoàn tất',
+    'Resume': 'Tiếp tục',
+    'Verify': 'Xác minh',
+    'Crypto checkout details': 'Thông tin thanh toán crypto',
+    'Pay with @asset': 'Thanh toán bằng @asset',
+    '@coins Vamper Coins': '@coins xu Vamper',
+    'Order amount: @amount @asset': 'Số lượng đơn hàng: @amount @asset',
+    'Send exactly @amount @asset': 'Gửi chính xác @amount @asset',
+    'Copy exact amount': 'Sao chép số lượng chính xác',
+    'Copy': 'Sao chép',
+    'Recipient address': 'Địa chỉ nhận',
+    'Token mint': 'Địa chỉ mint token',
+    'Valid for @time · exact amount required': 'Có hiệu lực @time · yêu cầu gửi đúng số lượng',
+    'Expired · verify only if already paid before expiry':
+        'Đã hết hạn · chỉ xác minh nếu đã thanh toán trước khi hết hạn',
+    'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.':
+        'Đây là đơn thanh toán đã tạo trước đó. Nếu bạn đã gửi tiền, đừng gửi lại; hãy nhập mã giao dịch ban đầu bên dưới.',
+    'Order quote: 1 SOL = @price USD': 'Tỷ giá đơn hàng: 1 SOL = @price USD',
+    'ORDER EXPIRED: Do not send funds now. If you already paid before expiry, paste that transaction signature to verify it.':
+        'ĐƠN ĐÃ HẾT HẠN: Không gửi tiền lúc này. Nếu đã thanh toán trước khi hết hạn, hãy dán mã giao dịch đó để xác minh.',
+    'TESTNET ONLY: Test tokens have no real value. Never send mainnet funds.':
+        'CHỈ DÙNG TESTNET: Token thử nghiệm không có giá trị thật. Tuyệt đối không gửi tiền mainnet.',
+    'Send only @asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.':
+        'Chỉ gửi @asset trên mạng này. Bạn cũng cần SOL để trả phí mạng. Giao dịch thường không thể hoàn tác.',
+    'Send only @asset on this network. POL is also needed for network fees. Transfers are usually irreversible.':
+        'Chỉ gửi @asset trên mạng này. Bạn cũng cần POL để trả phí mạng. Giao dịch thường không thể hoàn tác.',
+    'Solana transaction signature': 'Mã giao dịch Solana',
+    'Transaction hash': 'Mã giao dịch',
+    'Base58 signature': 'Chữ ký Base58',
+    'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.':
+        'Sau khi gửi, dán mã giao dịch vào đây. Xu chỉ được cộng sau khi máy chủ xác minh giao dịch đã hoàn tất.',
+    'Only transactions sent before this order expired can be verified and credited.':
+        'Chỉ giao dịch được gửi trước khi đơn hết hạn mới có thể xác minh và cộng xu.',
+    'Checking with the network. Please do not send the payment again.':
+        'Đang kiểm tra trên mạng blockchain. Vui lòng không gửi thanh toán lần nữa.',
+    'Close': 'Đóng',
+    'Enter the full transaction signature from your wallet.':
+        'Nhập đầy đủ mã giao dịch từ ví của bạn.',
+    'Verify payment': 'Xác minh thanh toán',
+    'Payment is still confirming.': 'Giao dịch vẫn đang được xác nhận.',
+    'The network has not finalized this transaction yet. Keep this signature and try again shortly.':
+        'Mạng chưa hoàn tất giao dịch này. Hãy giữ mã giao dịch và thử lại sau ít phút.',
+    'The network is temporarily unavailable. Retrying verification (@attempt/@max). Do not send the payment again.':
+        'Mạng tạm thời không khả dụng. Đang thử xác minh lại (@attempt/@max). Đừng gửi thanh toán lần nữa.',
+    '@status Automatically checking again (@attempt/@max). Do not send the payment again.':
+        '@status Tự động kiểm tra lại (@attempt/@max). Đừng gửi thanh toán lần nữa.',
+    'Payment is still confirming (@confirmations/@required). Keep this signature and try again shortly.':
+        'Giao dịch vẫn đang xác nhận (@confirmations/@required). Hãy giữ mã này và thử lại sau ít phút.',
+    'Payment verified and credited. The balance is @balance coins, but the app could not save it locally. Reopen the wallet to refresh.':
+        'Đã xác minh thanh toán và cộng xu. Số dư là @balance xu nhưng ứng dụng chưa lưu được tại máy. Hãy mở lại ví để làm mới.',
+    'This payment was already processed. Your balance is @balance coins.':
+        'Thanh toán này đã được xử lý trước đó. Số dư của bạn là @balance xu.',
+    'Payment verified! @coins coins were added. Your balance is now @balance.':
+        'Đã xác minh thanh toán! Đã cộng @coins xu. Số dư hiện tại là @balance.',
+    'The server returned an unexpected payment status. You can retry verification with this signature.':
+        'Máy chủ trả về trạng thái thanh toán không mong đợi. Bạn có thể thử xác minh lại bằng mã giao dịch này.',
+    '@message\nIf you retry, use the same signature; do not send the payment again.':
+        '@message\nNếu thử lại, hãy dùng đúng mã giao dịch này; không gửi thanh toán lần nữa.',
+    '@message Automatic checks have paused; you can verify again shortly with the same signature.':
+        '@message Đã tạm dừng kiểm tra tự động; bạn có thể xác minh lại sau bằng cùng mã giao dịch.',
+    '@hours hours': '@hours giờ',
+    '@hours hours @minutes minutes': '@hours giờ @minutes phút',
+    '@minutes minutes': '@minutes phút',
+    '@network · Credited@time': '@network · Đã cộng xu@time',
+    '@network · Expired — verify only if already paid':
+        '@network · Đã hết hạn — chỉ xác minh nếu đã thanh toán',
+    '@network · Expires in @time': '@network · Hết hạn sau @time',
+    '@coins Coins': '@coins xu',
+    'Starter Pack': 'Gói Khởi đầu',
+    'Popular Pack': 'Gói Phổ biến',
+    'Best Value': 'Gói Tiết kiệm nhất',
+    'VIP Master': 'Gói VIP Master',
+    'POPULAR': 'PHỔ BIẾN',
+    'Open Avatar & Frame Store 🛍️': 'Mở cửa hàng Avatar & Khung 🛍️',
+    'Visit Avatar & Frame Store 💎': 'Đến cửa hàng Avatar & Khung 💎',
+    'Crypto top-ups are not available yet. Please try again later.':
+        'Nạp crypto hiện chưa khả dụng. Vui lòng thử lại sau.',
+    'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.':
+        'Chỉ gửi đúng loại tài sản và số lượng hiển thị khi thanh toán, qua đúng mạng và địa chỉ nhận.',
+    'TESTNET ONLY: Test tokens have no real value. Use the selected test network only; never send mainnet funds.':
+        'CHỈ DÙNG TESTNET: Token thử nghiệm không có giá trị thật. Chỉ dùng mạng thử nghiệm đã chọn; không gửi tiền mainnet.',
+    'Mainnet price references only. Testnet tokens have no real market value.':
+        'Chỉ tham khảo giá mainnet. Token testnet không có giá trị thị trường thực.',
+    'Reference prices. A SOL checkout locks its quote when the order is created.':
+        'Giá chỉ mang tính tham khảo. Đơn SOL cố định tỷ giá tại thời điểm tạo đơn.',
+    'Updated @time': 'Cập nhật lúc @time',
+    'Watch a video, earn VPC': 'Xem video, nhận VPC',
+    'Test ad · no VPC is credited': 'Quảng cáo thử nghiệm · không được cộng VPC',
+    '@coins Vamper Coins per completed ad': 'Mỗi quảng cáo hoàn tất nhận @coins xu Vamper',
+    'Completed today: @count videos · No daily limit':
+        'Đã xem hôm nay: @count video · Không giới hạn',
+    'Today: @used/@limit videos · @remaining remaining':
+        'Hôm nay: @used/@limit video · Còn @remaining lượt',
+    'Rewarded videos are available in the Android and iOS apps.':
+        'Video nhận thưởng chỉ có trong ứng dụng Android và iOS.',
+    'Loading / verifying ad…': 'Đang tải / xác minh quảng cáo…',
+    'Daily limit reached': 'Đã đạt giới hạn hôm nay',
+    'Watch video': 'Xem video',
+    'Reward received!': 'Đã nhận thưởng!',
+    'New balance: @balance VPC': 'Số dư mới: @balance VPC',
+    'Great!': 'Tuyệt!',
+    'You have reached today’s video limit. Please come back tomorrow.':
+        'Bạn đã đạt giới hạn video hôm nay. Vui lòng quay lại vào ngày mai.',
+    'Could not start the rewarded ad.': 'Không thể bắt đầu quảng cáo nhận thưởng.',
+    'The reward session is invalid.': 'Phiên nhận thưởng không hợp lệ.',
+    'Rewarded ads are not configured for this device.':
+        'Quảng cáo nhận thưởng chưa được cấu hình cho thiết bị này.',
+    'The video ad is not available right now. Please try again later.':
+        'Hiện không có quảng cáo video. Vui lòng thử lại sau.',
+    'Test ad completed. Test ads do not add Vamper Coins.':
+        'Đã xem xong quảng cáo thử nghiệm. Quảng cáo thử không cộng xu Vamper.',
+    'Ad finished. Waiting for the verified VPC reward…':
+        'Đã xem xong quảng cáo. Đang chờ xác minh phần thưởng VPC…',
+    'Unable to show the video ad. Please try again.':
+        'Không thể phát quảng cáo video. Vui lòng thử lại.',
+    'You earned @coins Vamper Coins!': 'Bạn nhận được @coins xu Vamper!',
+    'You have reached today’s rewarded video limit. No VPC was added.':
+        'Bạn đã đạt giới hạn video nhận thưởng hôm nay. Chưa có VPC được cộng.',
+    'This reward session expired. No VPC was added; please try again.':
+        'Phiên nhận thưởng đã hết hạn. Chưa có VPC được cộng; vui lòng thử lại.',
+    'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.':
+        'Bạn đã xem xong quảng cáo. Phần thưởng VPC vẫn đang được xác minh; hãy mở lại Cửa hàng xu sau ít phút để làm mới số dư.',
+    'Top Up': 'Nạp xu',
+    'Item Store 🛍️': 'Cửa hàng vật phẩm 🛍️',
+    'Frames 🖼️': 'Khung 🖼️',
+    'Avatars 👤': 'Avatar 👤',
+    'Insufficient Coins 🪙': 'Không đủ xu 🪙',
+    'You need @price VPC coins to buy "@item". Your current balance is @balance coins.':
+        'Bạn cần @price xu VPC để mua "@item". Số dư hiện tại là @balance xu.',
+    'Recharge Coins': 'Nạp xu',
+    'Get Free Item 🎁': 'Nhận vật phẩm miễn phí 🎁',
+    'Purchase Item 🛍️': 'Mua vật phẩm 🛍️',
+    'Claim "@item" for FREE?': 'Nhận "@item" MIỄN PHÍ?',
+    'Buy "@item" for @price VPC coins?': 'Mua "@item" với @price xu VPC?',
+    'Claim Now': 'Nhận ngay',
+    'Confirm Purchase': 'Xác nhận mua',
+    'Acquired! 🎉': 'Đã nhận! 🎉',
+    'You got @item. Equipping now...': 'Bạn đã nhận @item. Đang trang bị...',
+    'Purchase failed': 'Mua thất bại',
+    'Equipped! ⚡': 'Đã trang bị! ⚡',
+    'Item equipped successfully': 'Đã trang bị vật phẩm',
+    'Could not equip item': 'Không thể trang bị vật phẩm',
+    'Could not equip this item': 'Không thể trang bị vật phẩm này',
+    'Item Store': 'Cửa hàng vật phẩm',
+    'No items in this category yet': 'Chưa có vật phẩm nào trong danh mục này',
+    'FREE 🎉': 'MIỄN PHÍ 🎉',
+    'Equipped ⚡': 'Đang trang bị ⚡',
+    'Equip ⚡': 'Trang bị ⚡',
+    'Get Free': 'Nhận miễn phí',
+    'Buy': 'Mua',
+    'Polygon PoS': 'Polygon PoS',
+    'Polygon PoS Amoy (testnet)': 'Polygon PoS Amoy (mạng thử nghiệm)',
+    'Solana Mainnet': 'Solana Mainnet',
+    'Solana Devnet (testnet)': 'Solana Devnet (mạng thử nghiệm)',
+    'USDC - Polygon PoS': 'USDC - Polygon PoS',
+    'USDC - Polygon PoS Amoy (testnet)':
+        'USDC - Polygon PoS Amoy (mạng thử nghiệm)',
+    'Vamper Coins': 'Xu Vamper',
+    'Could not load more top-ups: @error':
+        'Không thể tải thêm giao dịch nạp: @error',
+    'Could not load top-ups: @error': 'Không thể tải giao dịch nạp: @error',
+    'Could not load payment settings: @error':
+        'Không thể tải cài đặt thanh toán: @error',
+    'Live market prices unavailable: @error':
+        'Không thể tải giá thị trường trực tiếp: @error',
+    'Could not refresh prices: @error': 'Không thể làm mới giá: @error',
+    'Retry': 'Thử lại',
+    'Error': 'Lỗi',
+    'unknown': 'không rõ',
+    'Just now': 'Vừa xong',
+    '@value m ago': '@value phút trước',
+    '@value h ago': '@value giờ trước',
+    'Yesterday': 'Hôm qua',
+    '@value d ago': '@value ngày trước',
+    '+@coins Vamper Coins': '+@coins xu Vamper',
+    '@balance VPC Coins': '@balance xu VPC',
+    '@network (Chain ID @id)': '@network (Mã chuỗi @id)',
+  };
+
+  static const _walletChinese = {
+    'Coin Store': '金币商店',
+    'YOUR VPC BALANCE': '你的 VPC 余额',
+    'Choose your coins': '选择金币套餐',
+    'Pick a package that suits you': '选择适合你的套餐',
+    'Payment method': '支付方式',
+    'Market prices': '市场价格',
+    'Current market prices are unavailable.': '当前无法获取市场价格。',
+    'Refresh market prices': '刷新市场价格',
+    'My top-ups': '我的充值',
+    'Top-up history': '充值记录',
+    'Recent payments and open checkouts': '最近付款和未完成的订单',
+    'Refresh top-ups': '刷新充值记录',
+    'No top-ups yet': '暂无充值记录',
+    'Your completed and open top-ups will appear here.':
+        '已完成和未完成的充值会显示在这里。',
+    'Remove this checkout?': '删除此充值订单？',
+    'This removes the checkout from your list and it cannot be reopened. If you have already sent funds or started an on-chain payment, do not remove it—your VPC may not be credited.':
+        '此操作会从列表中移除订单，且无法重新打开。如果你已转账或开始链上付款，请勿删除，否则可能无法到账 VPC。',
+    'Keep order': '保留订单',
+    'Remove order': '删除订单',
+    'Checkout removed': '订单已删除',
+    'The open top-up was removed.': '未完成的充值订单已删除。',
+    'Unable to remove checkout': '无法删除订单',
+    'Remove checkout': '删除订单',
+    'Done': '完成',
+    'Resume': '继续',
+    'Verify': '验证',
+    'Crypto checkout details': '加密货币支付详情',
+    'Pay with @asset': '使用 @asset 支付',
+    '@coins Vamper Coins': '@coins Vamper 金币',
+    'Order amount: @amount @asset': '订单金额：@amount @asset',
+    'Send exactly @amount @asset': '请准确发送 @amount @asset',
+    'Copy exact amount': '复制准确金额',
+    'Copy': '复制',
+    'Recipient address': '收款地址',
+    'Token mint': '代币 Mint 地址',
+    'Valid for @time · exact amount required': '有效期 @time · 必须发送准确金额',
+    'Expired · verify only if already paid before expiry':
+        '已过期 · 仅可验证过期前已完成的付款',
+    'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.':
+        '这是已有的支付订单。如果已经付款，请勿重复转账；在下方输入原交易签名。',
+    'Order quote: 1 SOL = @price USD': '订单报价：1 SOL = @price USD',
+    'ORDER EXPIRED: Do not send funds now. If you already paid before expiry, paste that transaction signature to verify it.':
+        '订单已过期：请勿再转账。如果你在过期前已付款，请粘贴交易签名进行验证。',
+    'TESTNET ONLY: Test tokens have no real value. Never send mainnet funds.':
+        '仅限测试网：测试代币没有实际价值。切勿发送主网资产。',
+    'Send only @asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.':
+        '仅在此网络发送 @asset。支付网络手续费还需要 SOL。转账通常不可撤销。',
+    'Send only @asset on this network. POL is also needed for network fees. Transfers are usually irreversible.':
+        '仅在此网络发送 @asset。支付网络手续费还需要 POL。转账通常不可撤销。',
+    'Solana transaction signature': 'Solana 交易签名',
+    'Transaction hash': '交易哈希',
+    'Base58 signature': 'Base58 签名',
+    'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.':
+        '转账后，请在此粘贴交易签名。服务器确认交易完成后才会发放金币。',
+    'Only transactions sent before this order expired can be verified and credited.':
+        '只有在订单过期前发送的交易才能验证并发放金币。',
+    'Checking with the network. Please do not send the payment again.':
+        '正在向区块链网络查询，请勿重复付款。',
+    'Close': '关闭',
+    'Enter the full transaction signature from your wallet.':
+        '请输入钱包中的完整交易签名。',
+    'Verify payment': '验证付款',
+    'Payment is still confirming.': '交易仍在确认中。',
+    'The network has not finalized this transaction yet. Keep this signature and try again shortly.':
+        '网络尚未确认此交易。请保留签名并稍后重试。',
+    'The network is temporarily unavailable. Retrying verification (@attempt/@max). Do not send the payment again.':
+        '网络暂时不可用，正在重试验证（@attempt/@max）。请勿重复付款。',
+    '@status Automatically checking again (@attempt/@max). Do not send the payment again.':
+        '@status 正在自动重试（@attempt/@max）。请勿重复付款。',
+    'Payment is still confirming (@confirmations/@required). Keep this signature and try again shortly.':
+        '交易仍在确认中（@confirmations/@required）。请保留签名并稍后重试。',
+    'Payment verified and credited. The balance is @balance coins, but the app could not save it locally. Reopen the wallet to refresh.':
+        '付款已验证并到账。余额为 @balance，但应用未能保存本地数据。请重新打开钱包刷新。',
+    'This payment was already processed. Your balance is @balance coins.':
+        '此付款已处理。你的余额为 @balance。',
+    'Payment verified! @coins coins were added. Your balance is now @balance.':
+        '付款已验证！已到账 @coins 金币，当前余额为 @balance。',
+    'The server returned an unexpected payment status. You can retry verification with this signature.':
+        '服务器返回了意外的付款状态。你可以使用此签名重新验证。',
+    '@message\nIf you retry, use the same signature; do not send the payment again.':
+        '@message\n如果重试，请使用相同签名；不要再次付款。',
+    '@message Automatic checks have paused; you can verify again shortly with the same signature.':
+        '@message 自动检查已暂停，你可以稍后使用相同签名再次验证。',
+    '@hours hours': '@hours 小时',
+    '@hours hours @minutes minutes': '@hours 小时 @minutes 分钟',
+    '@minutes minutes': '@minutes 分钟',
+    '@network · Credited@time': '@network · 已到账@time',
+    '@network · Expired — verify only if already paid':
+        '@network · 已过期 — 仅验证已付款订单',
+    '@network · Expires in @time': '@network · @time 后过期',
+    '@coins Coins': '@coins 金币',
+    'Starter Pack': '入门套餐',
+    'Popular Pack': '热门套餐',
+    'Best Value': '超值套餐',
+    'VIP Master': 'VIP 大师套餐',
+    'POPULAR': '热门',
+    'Open Avatar & Frame Store 🛍️': '打开头像和相框商店 🛍️',
+    'Visit Avatar & Frame Store 💎': '前往头像和相框商店 💎',
+    'Crypto top-ups are not available yet. Please try again later.':
+        '加密货币充值暂不可用，请稍后重试。',
+    'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.':
+        '请使用页面显示的网络和收款地址，发送指定资产和准确金额。',
+    'TESTNET ONLY: Test tokens have no real value. Use the selected test network only; never send mainnet funds.':
+        '仅限测试网：测试代币没有实际价值。仅使用所选测试网络，切勿发送主网资产。',
+    'Mainnet price references only. Testnet tokens have no real market value.':
+        '仅供参考主网价格。测试网代币没有实际市场价值。',
+    'Reference prices. A SOL checkout locks its quote when the order is created.':
+        '价格仅供参考。SOL 订单创建时会锁定报价。',
+    'Updated @time': '更新时间：@time',
+    'Watch a video, earn VPC': '观看视频赚取 VPC',
+    'Test ad · no VPC is credited': '测试广告 · 不会发放 VPC',
+    '@coins Vamper Coins per completed ad': '每完成一则广告可获得 @coins Vamper 金币',
+    'Completed today: @count videos · No daily limit':
+        '今日已完成：@count 个视频 · 不限次数',
+    'Today: @used/@limit videos · @remaining remaining':
+        '今日：@used/@limit 个视频 · 剩余 @remaining 次',
+    'Rewarded videos are available in the Android and iOS apps.':
+        '奖励视频仅在 Android 和 iOS 应用中提供。',
+    'Loading / verifying ad…': '正在加载 / 验证广告…',
+    'Daily limit reached': '已达到每日上限',
+    'Watch video': '观看视频',
+    'Reward received!': '奖励已到账！',
+    'New balance: @balance VPC': '新余额：@balance VPC',
+    'Great!': '太好了！',
+    'You have reached today’s video limit. Please come back tomorrow.':
+        '你已达到今日视频上限，请明天再来。',
+    'Could not start the rewarded ad.': '无法启动奖励广告。',
+    'The reward session is invalid.': '奖励会话无效。',
+    'Rewarded ads are not configured for this device.':
+        '此设备尚未配置奖励广告。',
+    'The video ad is not available right now. Please try again later.':
+        '目前没有可播放的广告，请稍后重试。',
+    'Test ad completed. Test ads do not add Vamper Coins.':
+        '测试广告已播放完毕。测试广告不会增加 Vamper 金币。',
+    'Ad finished. Waiting for the verified VPC reward…':
+        '广告已结束，正在等待 VPC 奖励验证…',
+    'Unable to show the video ad. Please try again.':
+        '无法播放视频广告，请重试。',
+    'You earned @coins Vamper Coins!': '你获得了 @coins Vamper 金币！',
+    'You have reached today’s rewarded video limit. No VPC was added.':
+        '你已达到今日奖励视频上限，未发放 VPC。',
+    'This reward session expired. No VPC was added; please try again.':
+        '奖励会话已过期，未发放 VPC；请重试。',
+    'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.':
+        '广告已播放完毕，VPC 奖励仍在验证中；请稍后重新打开金币商店刷新余额。',
+    'Top Up': '充值',
+    'Item Store 🛍️': '道具商店 🛍️',
+    'Frames 🖼️': '相框 🖼️',
+    'Avatars 👤': '头像 👤',
+    'Insufficient Coins 🪙': '金币不足 🪙',
+    'You need @price VPC coins to buy "@item". Your current balance is @balance coins.':
+        '购买“@item”需要 @price VPC 金币，你当前余额为 @balance 金币。',
+    'Recharge Coins': '充值金币',
+    'Get Free Item 🎁': '领取免费道具 🎁',
+    'Purchase Item 🛍️': '购买道具 🛍️',
+    'Claim "@item" for FREE?': '免费领取“@item”？',
+    'Buy "@item" for @price VPC coins?': '花费 @price VPC 金币购买“@item”？',
+    'Claim Now': '立即领取',
+    'Confirm Purchase': '确认购买',
+    'Acquired! 🎉': '已获得！🎉',
+    'You got @item. Equipping now...': '你获得了 @item，正在装备…',
+    'Purchase failed': '购买失败',
+    'Equipped! ⚡': '已装备！⚡',
+    'Item equipped successfully': '道具已成功装备',
+    'Could not equip item': '无法装备道具',
+    'Could not equip this item': '无法装备此道具',
+    'Item Store': '道具商店',
+    'No items in this category yet': '此分类暂无道具',
+    'FREE 🎉': '免费 🎉',
+    'Equipped ⚡': '已装备 ⚡',
+    'Equip ⚡': '装备 ⚡',
+    'Get Free': '免费领取',
+    'Buy': '购买',
+    'Polygon PoS': 'Polygon PoS',
+    'Polygon PoS Amoy (testnet)': 'Polygon PoS Amoy（测试网）',
+    'Solana Mainnet': 'Solana 主网',
+    'Solana Devnet (testnet)': 'Solana Devnet（测试网）',
+    'USDC - Polygon PoS': 'USDC - Polygon PoS',
+    'USDC - Polygon PoS Amoy (testnet)':
+        'USDC - Polygon PoS Amoy（测试网）',
+    'Vamper Coins': 'Vamper 金币',
+    'Could not load more top-ups: @error': '无法加载更多充值记录：@error',
+    'Could not load top-ups: @error': '无法加载充值记录：@error',
+    'Could not load payment settings: @error': '无法加载支付设置：@error',
+    'Live market prices unavailable: @error': '无法获取实时市场价格：@error',
+    'Could not refresh prices: @error': '无法刷新价格：@error',
+    'Retry': '重试',
+    'Error': '错误',
+    'unknown': '未知',
+    'Just now': '刚刚',
+    '@value m ago': '@value 分钟前',
+    '@value h ago': '@value 小时前',
+    'Yesterday': '昨天',
+    '@value d ago': '@value 天前',
+    '+@coins Vamper Coins': '+@coins Vamper 金币',
+    '@balance VPC Coins': '@balance VPC 金币',
+    '@network (Chain ID @id)': '@network（链 ID：@id）',
+  };
+
+  static const _walletFrench = {
+    'Coin Store': 'Boutique de pièces',
+    'YOUR VPC BALANCE': 'VOTRE SOLDE VPC',
+    'Choose your coins': 'Choisissez vos pièces',
+    'Pick a package that suits you': 'Choisissez une offre adaptée',
+    'Payment method': 'Moyen de paiement',
+    'Market prices': 'Cours du marché',
+    'Current market prices are unavailable.': 'Les cours actuels sont indisponibles.',
+    'Refresh market prices': 'Actualiser les cours',
+    'My top-ups': 'Mes recharges',
+    'Top-up history': 'Historique des recharges',
+    'Recent payments and open checkouts': 'Paiements récents et commandes en cours',
+    'Refresh top-ups': 'Actualiser les recharges',
+    'No top-ups yet': 'Aucune recharge pour le moment',
+    'Your completed and open top-ups will appear here.':
+        'Vos recharges terminées et en cours apparaîtront ici.',
+    'Remove this checkout?': 'Supprimer cette commande ?',
+    'This removes the checkout from your list and it cannot be reopened. If you have already sent funds or started an on-chain payment, do not remove it—your VPC may not be credited.':
+        'Cette action supprime la commande de votre liste et elle ne pourra pas être rouverte. Si vous avez déjà envoyé des fonds ou commencé un paiement sur la blockchain, ne la supprimez pas : vos VPC risquent de ne pas être crédités.',
+    'Keep order': 'Conserver la commande',
+    'Remove order': 'Supprimer la commande',
+    'Checkout removed': 'Commande supprimée',
+    'The open top-up was removed.': 'La recharge en cours a été supprimée.',
+    'Unable to remove checkout': 'Impossible de supprimer la commande',
+    'Remove checkout': 'Supprimer la commande',
+    'Done': 'Terminé',
+    'Resume': 'Reprendre',
+    'Verify': 'Vérifier',
+    'Crypto checkout details': 'Détails du paiement crypto',
+    'Pay with @asset': 'Payer avec @asset',
+    '@coins Vamper Coins': '@coins pièces Vamper',
+    'Order amount: @amount @asset': 'Montant de la commande : @amount @asset',
+    'Send exactly @amount @asset': 'Envoyez exactement @amount @asset',
+    'Copy exact amount': 'Copier le montant exact',
+    'Copy': 'Copier',
+    'Recipient address': 'Adresse du destinataire',
+    'Token mint': 'Adresse Mint du jeton',
+    'Valid for @time · exact amount required': 'Valable @time · montant exact requis',
+    'Expired · verify only if already paid before expiry':
+        'Expirée · vérifiez uniquement si le paiement a précédé l’expiration',
+    'This is an existing checkout. If you already sent the payment, do not send it again; enter the original transaction signature below.':
+        'Cette commande existe déjà. Si vous avez déjà envoyé le paiement, ne recommencez pas ; saisissez ci-dessous la signature de la transaction initiale.',
+    'Order quote: 1 SOL = @price USD': 'Cours de la commande : 1 SOL = @price USD',
+    'ORDER EXPIRED: Do not send funds now. If you already paid before expiry, paste that transaction signature to verify it.':
+        'COMMANDE EXPIRÉE : n’envoyez pas de fonds maintenant. Si vous avez payé avant l’expiration, collez la signature de transaction pour la vérifier.',
+    'TESTNET ONLY: Test tokens have no real value. Never send mainnet funds.':
+        'TESTNET UNIQUEMENT : les jetons de test n’ont aucune valeur réelle. N’envoyez jamais de fonds du mainnet.',
+    'Send only @asset on this network. SOL is also needed for network fees. Transfers are usually irreversible.':
+        'Envoyez uniquement @asset sur ce réseau. Du SOL est aussi nécessaire pour les frais. Les transferts sont généralement irréversibles.',
+    'Send only @asset on this network. POL is also needed for network fees. Transfers are usually irreversible.':
+        'Envoyez uniquement @asset sur ce réseau. Du POL est aussi nécessaire pour les frais. Les transferts sont généralement irréversibles.',
+    'Solana transaction signature': 'Signature de transaction Solana',
+    'Transaction hash': 'Hash de transaction',
+    'Base58 signature': 'Signature Base58',
+    'After sending, paste the transaction signature here. Coins are added only after the server verifies the finalized transfer.':
+        'Après l’envoi, collez ici la signature de transaction. Les pièces ne sont ajoutées qu’après validation de la transaction par le serveur.',
+    'Only transactions sent before this order expired can be verified and credited.':
+        'Seules les transactions envoyées avant l’expiration peuvent être vérifiées et créditées.',
+    'Checking with the network. Please do not send the payment again.':
+        'Vérification auprès du réseau. Ne renvoyez pas le paiement.',
+    'Close': 'Fermer',
+    'Enter the full transaction signature from your wallet.':
+        'Saisissez la signature complète de la transaction depuis votre portefeuille.',
+    'Verify payment': 'Vérifier le paiement',
+    'Payment is still confirming.': 'Le paiement est toujours en cours de confirmation.',
+    'The network has not finalized this transaction yet. Keep this signature and try again shortly.':
+        'Le réseau n’a pas encore finalisé cette transaction. Conservez la signature et réessayez bientôt.',
+    'The network is temporarily unavailable. Retrying verification (@attempt/@max). Do not send the payment again.':
+        'Le réseau est temporairement indisponible. Nouvelle tentative de vérification (@attempt/@max). Ne renvoyez pas le paiement.',
+    '@status Automatically checking again (@attempt/@max). Do not send the payment again.':
+        '@status Nouvelle vérification automatique (@attempt/@max). Ne renvoyez pas le paiement.',
+    'Payment is still confirming (@confirmations/@required). Keep this signature and try again shortly.':
+        'Le paiement est en cours de confirmation (@confirmations/@required). Conservez cette signature et réessayez bientôt.',
+    'Payment verified and credited. The balance is @balance coins, but the app could not save it locally. Reopen the wallet to refresh.':
+        'Paiement vérifié et crédité. Le solde est de @balance pièces, mais l’application n’a pas pu l’enregistrer localement. Rouvrez le portefeuille pour actualiser.',
+    'This payment was already processed. Your balance is @balance coins.':
+        'Ce paiement a déjà été traité. Votre solde est de @balance pièces.',
+    'Payment verified! @coins coins were added. Your balance is now @balance.':
+        'Paiement vérifié ! @coins pièces ont été ajoutées. Votre solde est maintenant de @balance.',
+    'The server returned an unexpected payment status. You can retry verification with this signature.':
+        'Le serveur a renvoyé un état de paiement inattendu. Vous pouvez réessayer la vérification avec cette signature.',
+    '@message\nIf you retry, use the same signature; do not send the payment again.':
+        '@message\nSi vous réessayez, utilisez la même signature ; ne renvoyez pas le paiement.',
+    '@message Automatic checks have paused; you can verify again shortly with the same signature.':
+        '@message Les vérifications automatiques sont en pause ; réessayez bientôt avec la même signature.',
+    '@hours hours': '@hours h',
+    '@hours hours @minutes minutes': '@hours h @minutes min',
+    '@minutes minutes': '@minutes min',
+    '@network · Credited@time': '@network · Crédité@time',
+    '@network · Expired — verify only if already paid':
+        '@network · Expirée — vérifiez uniquement si déjà payée',
+    '@network · Expires in @time': '@network · Expire dans @time',
+    '@coins Coins': '@coins pièces',
+    'Starter Pack': 'Offre débutant',
+    'Popular Pack': 'Offre populaire',
+    'Best Value': 'Meilleure offre',
+    'VIP Master': 'Offre VIP Master',
+    'POPULAR': 'POPULAIRE',
+    'Open Avatar & Frame Store 🛍️': 'Ouvrir la boutique d’avatars et de cadres 🛍️',
+    'Visit Avatar & Frame Store 💎': 'Visiter la boutique d’avatars et de cadres 💎',
+    'Crypto top-ups are not available yet. Please try again later.':
+        'Les recharges crypto ne sont pas encore disponibles. Réessayez plus tard.',
+    'Send only the exact asset and amount shown at checkout, using the displayed network and recipient.':
+        'Envoyez uniquement l’actif et le montant exacts indiqués, sur le réseau et à l’adresse affichés.',
+    'TESTNET ONLY: Test tokens have no real value. Use the selected test network only; never send mainnet funds.':
+        'TESTNET UNIQUEMENT : les jetons de test n’ont aucune valeur réelle. Utilisez uniquement le réseau de test sélectionné.',
+    'Mainnet price references only. Testnet tokens have no real market value.':
+        'Prix indicatifs du mainnet uniquement. Les jetons testnet n’ont aucune valeur réelle.',
+    'Reference prices. A SOL checkout locks its quote when the order is created.':
+        'Prix indicatifs. Le cours d’une commande SOL est fixé à sa création.',
+    'Updated @time': 'Mis à jour à @time',
+    'Watch a video, earn VPC': 'Regardez une vidéo et gagnez des VPC',
+    'Test ad · no VPC is credited': 'Publicité de test · aucun VPC ne sera crédité',
+    '@coins Vamper Coins per completed ad':
+        '@coins pièces Vamper par publicité terminée',
+    'Completed today: @count videos · No daily limit':
+        'Terminées aujourd’hui : @count vidéos · aucune limite quotidienne',
+    'Today: @used/@limit videos · @remaining remaining':
+        'Aujourd’hui : @used/@limit vidéos · @remaining restantes',
+    'Rewarded videos are available in the Android and iOS apps.':
+        'Les vidéos récompensées sont disponibles dans les applications Android et iOS.',
+    'Loading / verifying ad…': 'Chargement / vérification de la publicité…',
+    'Daily limit reached': 'Limite quotidienne atteinte',
+    'Watch video': 'Regarder la vidéo',
+    'Reward received!': 'Récompense reçue !',
+    'New balance: @balance VPC': 'Nouveau solde : @balance VPC',
+    'Great!': 'Super !',
+    'You have reached today’s video limit. Please come back tomorrow.':
+        'Vous avez atteint la limite de vidéos du jour. Revenez demain.',
+    'Could not start the rewarded ad.': 'Impossible de lancer la publicité récompensée.',
+    'The reward session is invalid.': 'La session de récompense est invalide.',
+    'Rewarded ads are not configured for this device.':
+        'Les publicités récompensées ne sont pas configurées sur cet appareil.',
+    'The video ad is not available right now. Please try again later.':
+        'La vidéo publicitaire est indisponible pour le moment. Réessayez plus tard.',
+    'Test ad completed. Test ads do not add Vamper Coins.':
+        'Publicité de test terminée. Les tests ne créditent pas de pièces Vamper.',
+    'Ad finished. Waiting for the verified VPC reward…':
+        'Publicité terminée. En attente de la validation de la récompense VPC…',
+    'Unable to show the video ad. Please try again.':
+        'Impossible de lancer la vidéo publicitaire. Réessayez.',
+    'You earned @coins Vamper Coins!': 'Vous avez gagné @coins pièces Vamper !',
+    'You have reached today’s rewarded video limit. No VPC was added.':
+        'Vous avez atteint la limite quotidienne de vidéos récompensées. Aucun VPC n’a été ajouté.',
+    'This reward session expired. No VPC was added; please try again.':
+        'Cette session de récompense a expiré. Aucun VPC n’a été ajouté ; réessayez.',
+    'Your ad was completed. The VPC reward is still being verified; reopen Coin Store shortly to refresh your balance.':
+        'La publicité est terminée. La récompense VPC est en cours de vérification ; rouvrez bientôt la boutique pour actualiser votre solde.',
+    'Top Up': 'Recharger',
+    'Item Store 🛍️': 'Boutique d’articles 🛍️',
+    'Frames 🖼️': 'Cadres 🖼️',
+    'Avatars 👤': 'Avatars 👤',
+    'Insufficient Coins 🪙': 'Pièces insuffisantes 🪙',
+    'You need @price VPC coins to buy "@item". Your current balance is @balance coins.':
+        'Il vous faut @price pièces VPC pour acheter « @item ». Votre solde actuel est de @balance pièces.',
+    'Recharge Coins': 'Recharger les pièces',
+    'Get Free Item 🎁': 'Obtenir un article gratuit 🎁',
+    'Purchase Item 🛍️': 'Acheter l’article 🛍️',
+    'Claim "@item" for FREE?': 'Obtenir « @item » GRATUITEMENT ?',
+    'Buy "@item" for @price VPC coins?': 'Acheter « @item » pour @price pièces VPC ?',
+    'Claim Now': 'Obtenir maintenant',
+    'Confirm Purchase': 'Confirmer l’achat',
+    'Acquired! 🎉': 'Obtenu ! 🎉',
+    'You got @item. Equipping now...': 'Vous avez obtenu @item. Équipement en cours…',
+    'Purchase failed': 'Échec de l’achat',
+    'Equipped! ⚡': 'Équipé ! ⚡',
+    'Item equipped successfully': 'Article équipé',
+    'Could not equip item': 'Impossible d’équiper l’article',
+    'Could not equip this item': 'Impossible d’équiper cet article',
+    'Item Store': 'Boutique d’articles',
+    'No items in this category yet': 'Aucun article dans cette catégorie pour le moment',
+    'FREE 🎉': 'GRATUIT 🎉',
+    'Equipped ⚡': 'Équipé ⚡',
+    'Equip ⚡': 'Équiper ⚡',
+    'Get Free': 'Obtenir gratuitement',
+    'Buy': 'Acheter',
+    'Polygon PoS': 'Polygon PoS',
+    'Polygon PoS Amoy (testnet)': 'Polygon PoS Amoy (testnet)',
+    'Solana Mainnet': 'Solana Mainnet',
+    'Solana Devnet (testnet)': 'Solana Devnet (testnet)',
+    'USDC - Polygon PoS': 'USDC - Polygon PoS',
+    'USDC - Polygon PoS Amoy (testnet)':
+        'USDC - Polygon PoS Amoy (testnet)',
+    'Vamper Coins': 'Pièces Vamper',
+    'Could not load more top-ups: @error':
+        'Impossible de charger d’autres recharges : @error',
+    'Could not load top-ups: @error': 'Impossible de charger les recharges : @error',
+    'Could not load payment settings: @error':
+        'Impossible de charger les paramètres de paiement : @error',
+    'Live market prices unavailable: @error':
+        'Cours en direct indisponibles : @error',
+    'Could not refresh prices: @error': 'Impossible d’actualiser les cours : @error',
+    'Retry': 'Réessayer',
+    'Error': 'Erreur',
+    'unknown': 'inconnu',
+    'Just now': 'À l’instant',
+    '@value m ago': 'Il y a @value min',
+    '@value h ago': 'Il y a @value h',
+    'Yesterday': 'Hier',
+    '@value d ago': 'Il y a @value j',
+    '+@coins Vamper Coins': '+@coins pièces Vamper',
+    '@balance VPC Coins': '@balance pièces VPC',
+    '@network (Chain ID @id)': '@network (ID de chaîne @id)',
+  };
+
   @override
   Map<String, Map<String, String>> get keys => {
-    'en_US': _english,
-    'vi_VN': _vietnamese,
-    'zh_CN': _chinese,
-    'fr_FR': _french,
+    'en_US': {..._english, ..._walletEnglish},
+    'vi_VN': {..._vietnamese, ..._walletVietnamese},
+    'zh_CN': {..._chinese, ..._walletChinese},
+    'fr_FR': {..._french, ..._walletFrench},
   };
 }

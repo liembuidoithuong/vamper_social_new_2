@@ -83,14 +83,19 @@ class _StoreScreenState extends State<StoreScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
-          title: const Text('Insufficient Coins 🪙'),
+          title: Text('Insufficient Coins 🪙'.tr),
           content: Text(
-            'You need $price VPC coins to buy "${item['name']}". Your current balance is $currentCoins coins.',
+            'You need @price VPC coins to buy "@item". Your current balance is @balance coins.'
+                .trParams({
+                  'price': '$price',
+                  'item': '${item['name']}',
+                  'balance': '$currentCoins',
+                }),
           ),
           actions: [
             TextButton(
               onPressed: () => Get.back(),
-              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+              child: Text('Cancel'.tr, style: const TextStyle(color: Colors.grey)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -101,7 +106,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 Get.back();
                 Get.to(() => const CoinShopScreen());
               },
-              child: const Text('Recharge Coins'),
+              child: Text('Recharge Coins'.tr),
             ),
           ],
         ),
@@ -112,16 +117,23 @@ class _StoreScreenState extends State<StoreScreen> {
     Get.dialog(
       AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(price == 0 ? 'Get Free Item 🎁' : 'Purchase Item 🛍️'),
+        title: Text(
+          price == 0 ? 'Get Free Item 🎁'.tr : 'Purchase Item 🛍️'.tr,
+        ),
         content: Text(
           price == 0
-              ? 'Claim "${item['name']}" for FREE?'
-              : 'Buy "${item['name']}" for $price VPC coins?',
+              ? 'Claim "@item" for FREE?'.trParams({
+                  'item': '${item['name']}',
+                })
+              : 'Buy "@item" for @price VPC coins?'.trParams({
+                  'item': '${item['name']}',
+                  'price': '$price',
+                }),
         ),
         actions: [
           TextButton(
             onPressed: () => Get.back(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            child: Text('Cancel'.tr, style: const TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -154,28 +166,32 @@ class _StoreScreenState extends State<StoreScreen> {
                     }
                   }
                   Get.snackbar(
-                    'Acquired! 🎉',
-                    'You got ${item['name']}. Equipping now...',
+                    'Acquired! 🎉'.tr,
+                    'You got @item. Equipping now...'.trParams({
+                      'item': '${item['name']}',
+                    }),
                     snackPosition: SnackPosition.BOTTOM,
                   );
                   await _equipItem(itemId, item['type']);
                 } else {
                   Get.snackbar(
-                    'Error',
-                    response.data['message'] ?? 'Purchase failed',
+                    'Error'.tr,
+                    response.data['message'] ?? 'Purchase failed'.tr,
                     snackPosition: SnackPosition.BOTTOM,
                   );
                 }
               } catch (e) {
                 print('Error purchasing item: $e');
                 Get.snackbar(
-                  'Purchase failed',
+                  'Purchase failed'.tr,
                   e.toString().replaceFirst('Exception: ', ''),
                   snackPosition: SnackPosition.BOTTOM,
                 );
               }
             },
-            child: Text(price == 0 ? 'Claim Now' : 'Confirm Purchase'),
+            child: Text(
+              price == 0 ? 'Claim Now'.tr : 'Confirm Purchase'.tr,
+            ),
           ),
         ],
       ),
@@ -214,21 +230,21 @@ class _StoreScreenState extends State<StoreScreen> {
           }
         }
         Get.snackbar(
-          'Equipped! ⚡',
-          'Item equipped successfully',
+          'Equipped! ⚡'.tr,
+          'Item equipped successfully'.tr,
           snackPosition: SnackPosition.BOTTOM,
         );
       } else {
         Get.snackbar(
-          'Error',
-          response.data['message'] ?? 'Could not equip this item',
+          'Error'.tr,
+          response.data['message'] ?? 'Could not equip this item'.tr,
           snackPosition: SnackPosition.BOTTOM,
         );
       }
     } catch (e) {
       print('Error equipping item: $e');
       Get.snackbar(
-        'Could not equip item',
+        'Could not equip item'.tr,
         e.toString().replaceFirst('Exception: ', ''),
         snackPosition: SnackPosition.BOTTOM,
       );
@@ -244,8 +260,8 @@ class _StoreScreenState extends State<StoreScreen> {
         appBar: AppBar(
           backgroundColor: Colors.white,
           elevation: 0,
-          title: const Text(
-            'Item Store 🛍️',
+          title: Text(
+            'Item Store 🛍️'.tr,
             style: TextStyle(
               color: AppColors.textPrimary,
               fontWeight: FontWeight.bold,
@@ -259,13 +275,13 @@ class _StoreScreenState extends State<StoreScreen> {
             ),
             onPressed: () => Get.back(),
           ),
-          bottom: const TabBar(
+          bottom: TabBar(
             labelColor: AppColors.primary,
             unselectedLabelColor: AppColors.textLight,
             indicatorColor: AppColors.primary,
             tabs: [
-              Tab(text: 'Frames 🖼️'),
-              Tab(text: 'Avatars 👤'),
+              Tab(text: 'Frames 🖼️'.tr),
+              Tab(text: 'Avatars 👤'.tr),
             ],
           ),
         ),
@@ -284,7 +300,10 @@ class _StoreScreenState extends State<StoreScreen> {
                       const SizedBox(width: 8),
                       Obx(
                         () => Text(
-                          '${_authController.currentUser.value?.coins ?? 0} VPC Coins',
+                          '@balance VPC Coins'.trParams({
+                            'balance':
+                                '${_authController.currentUser.value?.coins ?? 0}',
+                          }),
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
@@ -308,7 +327,7 @@ class _StoreScreenState extends State<StoreScreen> {
                     ),
                     onPressed: () => Get.to(() => const CoinShopScreen()),
                     icon: const Icon(Icons.add_shopping_cart, size: 16),
-                    label: const Text('Top Up'),
+                    label: Text('Top Up'.tr),
                   ),
                 ],
               ),
@@ -345,7 +364,7 @@ class _StoreScreenState extends State<StoreScreen> {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: const [
+          children: [
             Icon(
               Icons.storefront_outlined,
               size: 60,
@@ -353,7 +372,7 @@ class _StoreScreenState extends State<StoreScreen> {
             ),
             SizedBox(height: 12),
             Text(
-              'No items in this category yet',
+              'No items in this category yet'.tr,
               style: TextStyle(
                 color: AppColors.textSecondary,
                 fontWeight: FontWeight.bold,
@@ -414,7 +433,7 @@ class _StoreScreenState extends State<StoreScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text(
-                    item['name'] ?? 'Item',
+                    (item['name'] ?? 'Item').toString().tr,
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
@@ -439,7 +458,7 @@ class _StoreScreenState extends State<StoreScreen> {
                       border: Border.all(color: Colors.green.shade300),
                     ),
                     child: Text(
-                      'FREE 🎉',
+                      'FREE 🎉'.tr,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -474,8 +493,8 @@ class _StoreScreenState extends State<StoreScreen> {
                       color: Colors.green,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Text(
-                      'Equipped ⚡',
+                    child: Text(
+                      'Equipped ⚡'.tr,
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
@@ -497,7 +516,7 @@ class _StoreScreenState extends State<StoreScreen> {
                       ),
                     ),
                     onPressed: () => _equipItem(itemId, item['type']),
-                    child: const Text('Equip ⚡'),
+                    child: Text('Equip ⚡'.tr),
                   )
                 else
                   ElevatedButton(
@@ -515,7 +534,7 @@ class _StoreScreenState extends State<StoreScreen> {
                       ),
                     ),
                     onPressed: () => _purchaseItem(item),
-                    child: Text(price == 0 ? 'Get Free' : 'Buy'),
+                    child: Text(price == 0 ? 'Get Free'.tr : 'Buy'.tr),
                   ),
               ],
             ),

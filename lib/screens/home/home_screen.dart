@@ -12,6 +12,7 @@ import '../../controllers/match_hub_controller.dart';
 import '../../widgets/post_card.dart';
 import '../../widgets/vpc_coin_icon.dart';
 import '../profile/edit_profile_screen.dart';
+import '../profile/help_support_screen.dart';
 import '../profile/profile_preview_screen.dart';
 import '../auth/login_screen.dart';
 import 'create_post_screen.dart';
@@ -1035,7 +1036,9 @@ class ProfileTab extends StatelessWidget {
                             icon: Icons.support_agent_rounded,
                             title: 'Help & Support'.tr,
                             subtitle: 'Get help with your account'.tr,
-                            onTap: () {},
+                            onTap: () => Get.to(
+                              () => const HelpSupportScreen(),
+                            ),
                           ),
                           _ProfileMenuData(
                             icon: Icons.logout_rounded,

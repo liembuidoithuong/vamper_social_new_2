@@ -545,29 +545,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
-          _SettingsSection(
-            title: 'Support'.tr,
-            items: [
-              _SettingsTile(
-                icon: Icons.help_outline,
-                title: 'Help center'.tr,
-                subtitle: 'Guides and troubleshooting'.tr,
-                onTap: () => _showInfoDialog(
-                  'Help center'.tr,
-                  'Support articles will be added soon.'.tr,
-                ),
-              ),
-              _SettingsTile(
-                icon: Icons.feedback_outlined,
-                title: 'Send feedback'.tr,
-                subtitle: 'Share ideas or report issues'.tr,
-                onTap: () => _showInfoDialog(
-                  'Send feedback'.tr,
-                  'Feedback form will be available in the next release.'.tr,
-                ),
-              ),
-            ],
-          ),
           const SizedBox(height: 20),
         ],
       ),

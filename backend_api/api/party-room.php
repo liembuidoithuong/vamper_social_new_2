@@ -269,6 +269,14 @@ try {
             );
             $eventsQuery->execute([':party_id' => $partyId, ':after_id' => $eventId]);
 
+            $musicQuery = $db->prepare(
+                "SELECT payload FROM party_events
+                 WHERE party_id = :party_id AND event_type = 'music'
+                 ORDER BY id DESC LIMIT 1"
+            );
+            $musicQuery->execute([':party_id' => $partyId]);
+            $musicStatus = $musicQuery->fetchColumn();
+
             $adminMonitorsQuery = $db->prepare(
                 'SELECT admin_name FROM party_admin_monitors
                  WHERE party_id = :party_id AND ended_at IS NULL
@@ -292,6 +300,9 @@ try {
                     'admin_monitors' => $adminMonitorsQuery->fetchAll(PDO::FETCH_COLUMN),
                     'messages' => $messagesQuery->fetchAll(PDO::FETCH_ASSOC),
                     'events' => $eventsQuery->fetchAll(PDO::FETCH_ASSOC),
+                    'music_status' => is_string($musicStatus)
+                        ? json_decode($musicStatus, true)
+                        : null,
                     'self' => [
                         'seat_index' => $member['seat_index'] === null ? null : (int)$member['seat_index'],
                         'is_hand_raised' => (int)$member['is_hand_raised'],
@@ -388,6 +399,36 @@ try {
                 partyRoomRespond(400, ['success' => false, 'message' => $error->getMessage()]);
             }
             partyRoomRespond(200, ['success' => true, 'data' => $gift]);
+
+        case 'music_status':
+            if (!$isHost) {
+                partyRoomRespond(403, ['success' => false, 'message' => 'Only the party host can control shared music.']);
+            }
+            $status = $data['status'] ?? null;
+            $trackName = trim((string)($data['track_name'] ?? ''));
+            if (
+                !is_string($status)
+                || !in_array($status, ['playing', 'paused', 'stopped'], true)
+                || mb_strlen($trackName) > 160
+                || ($status !== 'stopped' && $trackName === '')
+            ) {
+                partyRoomRespond(400, ['success' => false, 'message' => 'Music status is invalid.']);
+            }
+            $musicPayload = json_encode([
+                'status' => $status,
+                'track_name' => $status === 'stopped' ? '' : $trackName,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $musicEvent = $db->prepare(
+                "INSERT INTO party_events
+                    (party_id, user_id, event_type, payload, created_at)
+                 VALUES (:party_id, :user_id, 'music', :payload, UTC_TIMESTAMP())"
+            );
+            $musicEvent->execute([
+                ':party_id' => $partyId,
+                ':user_id' => $userId,
+                ':payload' => $musicPayload,
+            ]);
+            partyRoomRespond(200, ['success' => true]);
 
         case 'react':
             $reaction = (string)($data['reaction'] ?? '');

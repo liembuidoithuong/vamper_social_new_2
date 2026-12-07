@@ -57,10 +57,12 @@ dependencies:
   get: ^4.6.6
   
   # Date formatting
-  intl: ^0.20.3
+  intl: ^0.20.2
   
   # Image picking
   image_picker: ^1.0.7
+  file_picker: ^10.3.10
+  just_audio: ^0.10.5
 
   # Sharing
   share_plus: ^10.0.1

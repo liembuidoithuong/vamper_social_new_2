@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../controllers/auth_controller.dart';
@@ -28,8 +30,12 @@ class PartyRoomScreen extends StatefulWidget {
 class _PartyRoomScreenState extends State<PartyRoomScreen> {
   final AuthController _authController = Get.find<AuthController>();
   final TextEditingController _msgController = TextEditingController();
+  final AudioPlayer _musicPlayer = AudioPlayer(
+    handleAudioSessionActivation: false,
+  );
   final List<Map<String, dynamic>> _messages = [];
   final List<Map<String, dynamic>> _participants = [];
+  StreamSubscription<PlayerState>? _musicStateSubscription;
   List<String> _activeAdminMonitors = [];
 
   // 10 Seats State (Seat 0 = Host, Seats 1-9 = Participants)
@@ -41,6 +47,11 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   bool _canShareScreen = false;
   bool _isMicLocked = false;
   String? _playingEffect;
+  String? _musicTrackName;
+  String? _partyMusicTrackName;
+  String _partyMusicStatus = 'stopped';
+  bool _musicStartedScreenShare = false;
+  bool _isPickingMusic = false;
   final Map<String, String> _seatEffects = {};
   final Map<String, int> _seatEffectVersions = {};
   bool _isCohost = false;
@@ -63,6 +74,11 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   @override
   void initState() {
     super.initState();
+    _musicStateSubscription = _musicPlayer.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed) {
+        unawaited(_stopPartyMusic());
+      }
+    });
 
     // Initialize 10 seats
     _seats = List.filled(10, null);
@@ -98,8 +114,14 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   @override
   void dispose() {
     _msgController.dispose();
-    unawaited(_disconnectParty());
+    unawaited(_cleanupParty());
     super.dispose();
+  }
+
+  Future<void> _cleanupParty() async {
+    await _disconnectParty();
+    await _musicStateSubscription?.cancel();
+    await _musicPlayer.dispose();
   }
 
   bool get isHost {
@@ -126,6 +148,9 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   }
 
   bool get isUserSeated => userSeatIndex != null;
+
+  bool get _supportsPartyMusic =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<Map<String, dynamic>> _partyAction(
     String action, {
@@ -367,6 +392,15 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       final newEvents = (data['events'] as List? ?? const [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
+      final musicStatus = data['music_status'] is Map
+          ? Map<String, dynamic>.from(data['music_status'] as Map)
+          : null;
+      final rawMusicState = musicStatus?['status']?.toString();
+      final syncedMusicState =
+          const {'playing', 'paused', 'stopped'}.contains(rawMusicState)
+          ? rawMusicState!
+          : 'stopped';
+      final syncedMusicName = musicStatus?['track_name']?.toString();
 
       if (!mounted) return;
       setState(() {
@@ -379,6 +413,13 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         _isHandRaised = isRaised;
         _canShareScreen = canShareScreen;
         _isMicLocked = isMicLocked;
+        if (syncedMusicState != _partyMusicStatus ||
+            syncedMusicName != _partyMusicTrackName) {
+          _partyMusicStatus = syncedMusicState;
+          _partyMusicTrackName = syncedMusicName?.isNotEmpty == true
+              ? syncedMusicName
+              : null;
+        }
         for (final message in newMessages) {
           final id = int.tryParse(message['id'].toString()) ?? 0;
           if (id > _lastMessageId) {
@@ -456,6 +497,10 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
           _isMuted = true;
         }
         if (_isScreenSharing) {
+          if (_musicPlayer.playing) {
+            await _musicPlayer.pause();
+            await _publishPartyMusicStatus('paused');
+          }
           try {
             await _room?.localParticipant?.setScreenShareEnabled(false);
           } catch (error) {
@@ -506,6 +551,12 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     _isLeaving = true;
     _syncTimer?.cancel();
     _syncTimer = null;
+    if (_musicTrackName != null) {
+      await _stopPartyMusic(
+        publish: notifyServer,
+        stopScreenShare: false,
+      );
+    }
     final room = _room;
     _room = null;
     _roomListener?.dispose();
@@ -1406,6 +1457,185 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     );
   }
 
+  Future<void> _selectAndPlayPartyMusic() async {
+    if (!isHost || _isPickingMusic) return;
+    if (!_supportsPartyMusic) {
+      Get.snackbar(
+        'Music playback unavailable'.tr,
+        'Party music is currently available on Android only.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    if (mounted) setState(() => _isPickingMusic = true);
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'],
+        allowMultiple: false,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final file = picked.files.single;
+      final path = file.path;
+      if (path == null || path.isEmpty) {
+        throw StateError('The selected audio file could not be opened.'.tr);
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        throw StateError('Choose an audio file smaller than 100 MB.'.tr);
+      }
+
+      if (!_isScreenSharing) {
+        final approved = await Get.dialog<bool>(
+          AlertDialog(
+            title: Text('Share audio with the Party?'.tr),
+            content: Text(
+              ('Vamper will share your screen and device audio so everyone can '
+                      'hear this file. Anything visible in the shared screen may be '
+                      'seen by Party participants. Only play audio you have permission '
+                      'to share.')
+                  .tr,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: Text('Cancel'.tr),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: Text('Continue'.tr),
+              ),
+            ],
+          ),
+        );
+        if (approved != true) return;
+        await _toggleScreenShare();
+        if (!_isScreenSharing) return;
+        _musicStartedScreenShare = true;
+      }
+
+      final trackName = file.name.replaceAll(RegExp(r'[\r\n]'), '').trim();
+      if (trackName.isEmpty || trackName.runes.length > 160) {
+        throw StateError('The audio filename must be 1–160 characters.'.tr);
+      }
+      await _musicPlayer.setFilePath(path);
+      await _publishPartyMusicStatus('playing', trackName: trackName);
+      unawaited(_playPartyMusic());
+    } catch (error) {
+      if (_musicStartedScreenShare && _isScreenSharing) {
+        _musicStartedScreenShare = false;
+        await _toggleScreenShare();
+      }
+      if (mounted) {
+        Get.snackbar(
+          'Unable to play music'.tr,
+          error.toString().replaceFirst('Bad state: ', ''),
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPickingMusic = false);
+    }
+  }
+
+  Future<void> _playPartyMusic() async {
+    try {
+      if (_musicPlayer.processingState == ProcessingState.completed) {
+        await _musicPlayer.seek(Duration.zero);
+      }
+      await _musicPlayer.play();
+    } catch (error) {
+      await _stopPartyMusic();
+      if (mounted) {
+        Get.snackbar(
+          'Music playback failed'.tr,
+          error.toString(),
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    }
+  }
+
+  Future<void> _togglePartyMusicPlayback() async {
+    if (!isHost || _musicTrackName == null) return;
+    try {
+      if (_musicPlayer.playing) {
+        await _musicPlayer.pause();
+        await _publishPartyMusicStatus('paused');
+      } else {
+        if (!_isScreenSharing) {
+          throw StateError('Start screen sharing before resuming the music.');
+        }
+        await _publishPartyMusicStatus(
+          'playing',
+          trackName: _musicTrackName,
+        );
+        unawaited(_playPartyMusic());
+      }
+    } catch (error) {
+      Get.snackbar(
+        'Unable to control music'.tr,
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  Future<void> _publishPartyMusicStatus(
+    String status, {
+    String? trackName,
+  }) async {
+    final name = trackName ?? _musicTrackName ?? '';
+    await _partyAction(
+      'music_status',
+      payload: {'status': status, 'track_name': name},
+    );
+    if (!mounted) return;
+    setState(() {
+      _partyMusicStatus = status;
+      _partyMusicTrackName = status == 'stopped' ? null : name;
+      _musicTrackName = status == 'stopped' ? null : name;
+    });
+  }
+
+  Future<void> _stopPartyMusic({
+    bool publish = true,
+    bool stopScreenShare = true,
+  }) async {
+    if (_musicTrackName == null) return;
+    await _musicPlayer.stop();
+    if (publish && isHost && _hasJoinedParty) {
+      try {
+        await _publishPartyMusicStatus('stopped');
+      } catch (error) {
+        debugPrint('Unable to publish Party music stop: $error');
+        if (mounted) {
+          setState(() {
+            _musicTrackName = null;
+            _partyMusicTrackName = null;
+            _partyMusicStatus = 'stopped';
+          });
+          Get.snackbar(
+            'Music stopped locally'.tr,
+            'The Party could not be notified that playback stopped.'.tr,
+            snackPosition: SnackPosition.BOTTOM,
+          );
+        }
+      }
+    } else if (mounted) {
+      setState(() {
+        _musicTrackName = null;
+        _partyMusicTrackName = null;
+        _partyMusicStatus = 'stopped';
+      });
+    }
+    if (stopScreenShare && _musicStartedScreenShare && _isScreenSharing) {
+      _musicStartedScreenShare = false;
+      await _toggleScreenShare();
+    } else {
+      _musicStartedScreenShare = false;
+    }
+  }
+
   Future<void> _toggleScreenShare() async {
     if (!_canShareScreen) {
       Get.snackbar(
@@ -1433,6 +1663,19 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     }
     try {
       final shareEnabled = !_isScreenSharing;
+      if (!shareEnabled && _musicPlayer.playing) {
+        await _musicPlayer.pause();
+        try {
+          await _publishPartyMusicStatus('paused');
+        } catch (error) {
+          debugPrint('Unable to publish Party music pause: $error');
+          Get.snackbar(
+            'Music paused locally'.tr,
+            'The Party could not be notified that playback paused.'.tr,
+            snackPosition: SnackPosition.BOTTOM,
+          );
+        }
+      }
       if (shareEnabled &&
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android) {
@@ -1951,7 +2194,40 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
                 ),
               ),
 
-            // Music playback stays hidden until a licensed shared audio source is available.
+              if (_partyMusicTrackName != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 9,
+                    horizontal: 16,
+                  ),
+                  color: Colors.deepPurple.withValues(alpha: 0.75),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _partyMusicStatus == 'playing'
+                            ? Icons.music_note
+                            : Icons.pause_circle_outline,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${(_partyMusicStatus == 'playing' ? 'Now playing' : 'Music paused').tr}: '
+                          '$_partyMusicTrackName',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             Container(
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
               color: partyColors.last.withValues(alpha: 0.68),
@@ -1960,6 +2236,41 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (isHost && _supportsPartyMusic)
+                      _buildToolButton(
+                        Icons.library_music,
+                        _isPickingMusic ? 'Choosing…'.tr : 'Play Music'.tr,
+                        Colors.deepPurpleAccent,
+                        _selectAndPlayPartyMusic,
+                      ),
+                    if (isHost && !_supportsPartyMusic)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          'Music sharing is currently Android only.'.tr,
+                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ),
+                    if (isHost &&
+                        _supportsPartyMusic &&
+                        _musicTrackName != null) ...[
+                      _buildToolButton(
+                        _partyMusicStatus == 'playing'
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                        _partyMusicStatus == 'playing'
+                            ? 'Pause'.tr
+                            : 'Resume'.tr,
+                        Colors.deepPurpleAccent,
+                        _togglePartyMusicPlayback,
+                      ),
+                      _buildToolButton(
+                        Icons.stop,
+                        'Stop Music'.tr,
+                        Colors.redAccent,
+                        _stopPartyMusic,
+                      ),
+                    ],
                     if (isUserSeated && _canShareScreen)
                       _buildToolButton(
                         _isScreenSharing
@@ -1968,6 +2279,27 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
                         'Screen Share',
                         Colors.blue,
                         _toggleScreenShare,
+                      ),
+                    if (!isHost)
+                      _buildToolButton(
+                        Icons.card_giftcard,
+                        'Gift Host',
+                        Colors.pinkAccent,
+                        () {
+                          final hostId = widget.party['host_id']?.toString();
+                          if (hostId == null || hostId.isEmpty) {
+                            Get.snackbar(
+                              'Unable to send gift',
+                              'The party host is unavailable.',
+                              snackPosition: SnackPosition.BOTTOM,
+                            );
+                            return;
+                          }
+                          _showPartyGiftPicker(
+                            hostId,
+                            widget.party['host_name']?.toString() ?? 'Host',
+                          );
+                        },
                       ),
                     _buildToolButton(
                       Icons.celebration,

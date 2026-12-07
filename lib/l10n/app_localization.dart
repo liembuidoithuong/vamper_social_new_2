@@ -159,6 +159,78 @@ class AppTranslations extends Translations {
     'Share ideas or report issues': 'Share ideas or report issues',
     'Feedback form will be available in the next release.':
         'Feedback form will be available in the next release.',
+    'Music playback unavailable': 'Music playback unavailable',
+    'Party music is currently available on Android only.':
+        'Party music is currently available on Android only.',
+    'Share audio with the Party?': 'Share audio with the Party?',
+    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
+        'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.',
+    'Continue': 'Continue',
+    'The selected audio file could not be opened.':
+        'The selected audio file could not be opened.',
+    'The audio filename must be 1–160 characters.':
+        'The audio filename must be 1–160 characters.',
+    'Choose an audio file smaller than 100 MB.':
+        'Choose an audio file smaller than 100 MB.',
+    'Unable to play music': 'Unable to play music',
+    'Music playback failed': 'Music playback failed',
+    'Unable to control music': 'Unable to control music',
+    'Start screen sharing before resuming the music.':
+        'Start screen sharing before resuming the music.',
+    'Music stopped locally': 'Music stopped locally',
+    'The Party could not be notified that playback stopped.':
+        'The Party could not be notified that playback stopped.',
+    'Music paused locally': 'Music paused locally',
+    'The Party could not be notified that playback paused.':
+        'The Party could not be notified that playback paused.',
+    'Now playing': 'Now playing',
+    'Music paused': 'Music paused',
+    'Choosing…': 'Choosing…',
+    'Play Music': 'Play Music',
+    'Pause': 'Pause',
+    'Resume': 'Resume',
+    'Stop Music': 'Stop Music',
+    'Music sharing is currently Android only.':
+        'Music sharing is currently Android only.',
+    'How can we help?': 'How can we help?',
+    'Find answers or contact our support team.':
+        'Find answers or contact our support team.',
+    'Search help articles': 'Search help articles',
+    'Frequently asked questions': 'Frequently asked questions',
+    'No help articles match your search.':
+        'No help articles match your search.',
+    'Still need help?': 'Still need help?',
+    'Contact our support team by email.':
+        'Contact our support team by email.',
+    'Contact support': 'Contact support',
+    'Could not open email': 'Could not open email',
+    'Please email us at @email': 'Please email us at @email',
+    'Vamper support request': 'Vamper support request',
+    'Please describe the issue, what you expected to happen, and the steps to reproduce it.\n\nIf this is about a payment, include the order number. Do not include your password or full card details.':
+        'Please describe the issue, what you expected to happen, and the steps to reproduce it.\n\nIf this is about a payment, include the order number. Do not include your password or full card details.',
+    'I cannot sign in to my account': 'I cannot sign in to my account',
+    'Check that your email and password are correct. If you forgot your password, use the password reset option on the sign-in screen. Contact support if you still cannot access your account.':
+        'Check that your email and password are correct. If you forgot your password, use the password reset option on the sign-in screen. Contact support if you still cannot access your account.',
+    'How do I change my language?': 'How do I change my language?',
+    'Open Profile, tap Settings, then choose Language under App. Your selection is saved and applied to supported screens.':
+        'Open Profile, tap Settings, then choose Language under App. Your selection is saved and applied to supported screens.',
+    'Where can I see or buy VPC coins?': 'Where can I see or buy VPC coins?',
+    'Your coin balance appears at the top of Profile. Open the coin shop to view available packages and payment methods. If a completed payment does not appear, contact support with your order details before trying to pay again.':
+        'Your coin balance appears at the top of Profile. Open the coin shop to view available packages and payment methods. If a completed payment does not appear, contact support with your order details before trying to pay again.',
+    'How do I send a gift in a Party?': 'How do I send a gift in a Party?',
+    'Open the Party room and choose a participant or tap Gift Host. Select a gift and confirm the purchase using your available VPC coins.':
+        'Open the Party room and choose a participant or tap Gift Host. Select a gift and confirm the purchase using your available VPC coins.',
+    'How can I manage privacy and blocked users?':
+        'How can I manage privacy and blocked users?',
+    'Open Profile, then Settings. Privacy options and your blocked users list are available there.':
+        'Open Profile, then Settings. Privacy options and your blocked users list are available there.',
+    'How do I report a problem or give feedback?':
+        'How do I report a problem or give feedback?',
+    'Use Contact support below to email us. Include what happened, the steps to reproduce it, and any relevant order number. Do not include your password or payment card details.':
+        'Use Contact support below to email us. Include what happened, the steps to reproduce it, and any relevant order number. Do not include your password or payment card details.',
+    'Can I play music in a Party?': 'Can I play music in a Party?',
+    'Party music sharing is currently available to the host on Android. It uses screen sharing, so review the confirmation before starting and share only audio you have permission to use.':
+        'Party music sharing is currently available to the host on Android. It uses screen sharing, so review the confirmation before starting and share only audio you have permission to use.',
   };
 
   static const _vietnamese = {
@@ -279,6 +351,78 @@ class AppTranslations extends Translations {
     'Share ideas or report issues': 'Chia sẻ ý tưởng hoặc báo cáo sự cố',
     'Feedback form will be available in the next release.':
         'Biểu mẫu phản hồi sẽ có trong phiên bản tiếp theo.',
+    'Music playback unavailable': 'Không thể phát nhạc',
+    'Party music is currently available on Android only.':
+        'Hiện tại chỉ hỗ trợ phát nhạc trong phòng Party trên Android.',
+    'Share audio with the Party?': 'Chia sẻ âm thanh với phòng Party?',
+    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
+        'Vamper sẽ chia sẻ màn hình và âm thanh thiết bị để mọi người nghe được tệp này. Người tham gia phòng Party có thể nhìn thấy nội dung trên màn hình đang chia sẻ. Chỉ phát âm thanh mà bạn có quyền chia sẻ.',
+    'Continue': 'Tiếp tục',
+    'The selected audio file could not be opened.':
+        'Không thể mở tệp âm thanh đã chọn.',
+    'The audio filename must be 1–160 characters.':
+        'Tên tệp âm thanh phải dài từ 1 đến 160 ký tự.',
+    'Choose an audio file smaller than 100 MB.':
+        'Hãy chọn tệp âm thanh nhỏ hơn 100 MB.',
+    'Unable to play music': 'Không thể phát nhạc',
+    'Music playback failed': 'Phát nhạc thất bại',
+    'Unable to control music': 'Không thể điều khiển nhạc',
+    'Start screen sharing before resuming the music.':
+        'Hãy bắt đầu chia sẻ màn hình trước khi phát nhạc trở lại.',
+    'Music stopped locally': 'Đã dừng nhạc trên thiết bị',
+    'The Party could not be notified that playback stopped.':
+        'Không thể thông báo cho phòng Party rằng nhạc đã dừng.',
+    'Music paused locally': 'Đã tạm dừng nhạc trên thiết bị',
+    'The Party could not be notified that playback paused.':
+        'Không thể thông báo cho phòng Party rằng nhạc đã tạm dừng.',
+    'Now playing': 'Đang phát',
+    'Music paused': 'Nhạc đã tạm dừng',
+    'Choosing…': 'Đang chọn…',
+    'Play Music': 'Phát nhạc',
+    'Pause': 'Tạm dừng',
+    'Resume': 'Phát tiếp',
+    'Stop Music': 'Dừng nhạc',
+    'Music sharing is currently Android only.':
+        'Hiện tại chỉ hỗ trợ chia sẻ nhạc trên Android.',
+    'How can we help?': 'Chúng tôi có thể giúp gì cho bạn?',
+    'Find answers or contact our support team.':
+        'Tìm câu trả lời hoặc liên hệ đội ngũ hỗ trợ.',
+    'Search help articles': 'Tìm trong bài viết trợ giúp',
+    'Frequently asked questions': 'Câu hỏi thường gặp',
+    'No help articles match your search.':
+        'Không tìm thấy câu trả lời phù hợp.',
+    'Still need help?': 'Bạn vẫn cần hỗ trợ?',
+    'Contact our support team by email.':
+        'Liên hệ đội ngũ hỗ trợ qua email.',
+    'Contact support': 'Liên hệ hỗ trợ',
+    'Could not open email': 'Không thể mở ứng dụng email',
+    'Please email us at @email': 'Vui lòng gửi email cho chúng tôi tại @email',
+    'Vamper support request': 'Yêu cầu hỗ trợ Vamper',
+    'Please describe the issue, what you expected to happen, and the steps to reproduce it.\n\nIf this is about a payment, include the order number. Do not include your password or full card details.':
+        'Vui lòng mô tả sự cố, điều bạn mong đợi và các bước để gặp lại lỗi.\n\nNếu liên quan đến thanh toán, hãy gửi mã đơn hàng. Không gửi mật khẩu hoặc toàn bộ thông tin thẻ.',
+    'I cannot sign in to my account': 'Tôi không thể đăng nhập vào tài khoản',
+    'Check that your email and password are correct. If you forgot your password, use the password reset option on the sign-in screen. Contact support if you still cannot access your account.':
+        'Hãy kiểm tra email và mật khẩu. Nếu quên mật khẩu, hãy dùng chức năng đặt lại mật khẩu ở màn hình đăng nhập. Liên hệ hỗ trợ nếu bạn vẫn không thể truy cập tài khoản.',
+    'How do I change my language?': 'Tôi đổi ngôn ngữ như thế nào?',
+    'Open Profile, tap Settings, then choose Language under App. Your selection is saved and applied to supported screens.':
+        'Mở Hồ sơ, chọn Cài đặt, sau đó chọn Ngôn ngữ trong mục Ứng dụng. Lựa chọn sẽ được lưu và áp dụng cho các màn hình được hỗ trợ.',
+    'Where can I see or buy VPC coins?': 'Tôi xem hoặc mua xu VPC ở đâu?',
+    'Your coin balance appears at the top of Profile. Open the coin shop to view available packages and payment methods. If a completed payment does not appear, contact support with your order details before trying to pay again.':
+        'Số dư xu hiển thị ở đầu trang Hồ sơ. Mở cửa hàng xu để xem các gói và phương thức thanh toán. Nếu thanh toán thành công nhưng xu chưa được cộng, hãy gửi thông tin đơn hàng cho bộ phận hỗ trợ trước khi thử thanh toán lần nữa.',
+    'How do I send a gift in a Party?': 'Tôi gửi quà trong phòng Party thế nào?',
+    'Open the Party room and choose a participant or tap Gift Host. Select a gift and confirm the purchase using your available VPC coins.':
+        'Mở phòng Party, chọn người tham gia hoặc nhấn Tặng quà chủ phòng. Chọn món quà rồi xác nhận bằng số xu VPC hiện có.',
+    'How can I manage privacy and blocked users?':
+        'Tôi quản lý quyền riêng tư và người đã chặn ở đâu?',
+    'Open Profile, then Settings. Privacy options and your blocked users list are available there.':
+        'Mở Hồ sơ rồi chọn Cài đặt. Tại đây có các tùy chọn quyền riêng tư và danh sách người bạn đã chặn.',
+    'How do I report a problem or give feedback?':
+        'Tôi báo lỗi hoặc gửi góp ý thế nào?',
+    'Use Contact support below to email us. Include what happened, the steps to reproduce it, and any relevant order number. Do not include your password or payment card details.':
+        'Dùng nút Liên hệ hỗ trợ bên dưới để gửi email. Hãy mô tả sự cố, các bước để gặp lại lỗi và mã đơn hàng nếu có. Không gửi mật khẩu hoặc thông tin đầy đủ của thẻ thanh toán.',
+    'Can I play music in a Party?': 'Tôi có thể phát nhạc trong phòng Party không?',
+    'Party music sharing is currently available to the host on Android. It uses screen sharing, so review the confirmation before starting and share only audio you have permission to use.':
+        'Hiện chủ phòng có thể chia sẻ nhạc trên Android. Tính năng dùng chia sẻ màn hình, hãy đọc thông báo xác nhận trước khi bắt đầu và chỉ chia sẻ âm thanh mà bạn có quyền sử dụng.',
   };
 
   static const _chinese = {
@@ -389,6 +533,65 @@ class AppTranslations extends Translations {
     'Send feedback': '发送反馈',
     'Share ideas or report issues': '分享想法或报告问题',
     'Feedback form will be available in the next release.': '反馈表单将在下一个版本推出。',
+    'Music playback unavailable': '无法播放音乐',
+    'Party music is currently available on Android only.': '目前仅支持在 Android 的 Party 房间播放音乐。',
+    'Share audio with the Party?': '与 Party 房间分享音频？',
+    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
+        'Vamper 将共享你的屏幕和设备音频，让所有人听到此文件。Party 参与者可能会看到共享屏幕上的内容。请仅播放你有权分享的音频。',
+    'Continue': '继续',
+    'The selected audio file could not be opened.': '无法打开所选音频文件。',
+    'The audio filename must be 1–160 characters.': '音频文件名长度必须为 1 到 160 个字符。',
+    'Choose an audio file smaller than 100 MB.': '请选择小于 100 MB 的音频文件。',
+    'Unable to play music': '无法播放音乐',
+    'Music playback failed': '音乐播放失败',
+    'Unable to control music': '无法控制音乐',
+    'Start screen sharing before resuming the music.': '恢复播放前，请先开始屏幕共享。',
+    'Music stopped locally': '已在本机停止音乐',
+    'The Party could not be notified that playback stopped.': '无法通知 Party 房间音乐已停止。',
+    'Music paused locally': '已在本机暂停音乐',
+    'The Party could not be notified that playback paused.': '无法通知 Party 房间音乐已暂停。',
+    'Now playing': '正在播放',
+    'Music paused': '音乐已暂停',
+    'Choosing…': '正在选择…',
+    'Play Music': '播放音乐',
+    'Pause': '暂停',
+    'Resume': '继续播放',
+    'Stop Music': '停止音乐',
+    'Music sharing is currently Android only.': '目前仅支持在 Android 上分享音乐。',
+    'How can we help?': '我们可以为你提供什么帮助？',
+    'Find answers or contact our support team.': '查找答案或联系支持团队。',
+    'Search help articles': '搜索帮助文章',
+    'Frequently asked questions': '常见问题',
+    'No help articles match your search.': '没有找到匹配的帮助文章。',
+    'Still need help?': '仍需要帮助？',
+    'Contact our support team by email.': '通过电子邮件联系我们的支持团队。',
+    'Contact support': '联系支持',
+    'Could not open email': '无法打开邮件应用',
+    'Please email us at @email': '请发送邮件至 @email',
+    'Vamper support request': 'Vamper 支持请求',
+    'Please describe the issue, what you expected to happen, and the steps to reproduce it.\n\nIf this is about a payment, include the order number. Do not include your password or full card details.':
+        '请描述问题、预期结果以及重现问题的步骤。\n\n如果问题与付款有关，请提供订单号。请勿提供密码或完整银行卡信息。',
+    'I cannot sign in to my account': '我无法登录账户',
+    'Check that your email and password are correct. If you forgot your password, use the password reset option on the sign-in screen. Contact support if you still cannot access your account.':
+        '请确认邮箱和密码正确。如果忘记密码，请使用登录页面上的重置密码选项。如果仍无法登录，请联系支持团队。',
+    'How do I change my language?': '如何更改语言？',
+    'Open Profile, tap Settings, then choose Language under App. Your selection is saved and applied to supported screens.':
+        '打开个人资料，点击设置，然后在应用部分选择语言。所选语言会保存并应用于支持的页面。',
+    'Where can I see or buy VPC coins?': '在哪里查看或购买 VPC 金币？',
+    'Your coin balance appears at the top of Profile. Open the coin shop to view available packages and payment methods. If a completed payment does not appear, contact support with your order details before trying to pay again.':
+        '金币余额显示在个人资料页面顶部。打开金币商店可查看套餐和支付方式。如果付款成功但金币未到账，请先联系支持团队并提供订单信息，不要重复付款。',
+    'How do I send a gift in a Party?': '如何在 Party 房间送礼物？',
+    'Open the Party room and choose a participant or tap Gift Host. Select a gift and confirm the purchase using your available VPC coins.':
+        '打开 Party 房间，选择参与者或点击赠送礼物给房主。选择礼物并使用可用的 VPC 金币确认。',
+    'How can I manage privacy and blocked users?': '如何管理隐私和已屏蔽用户？',
+    'Open Profile, then Settings. Privacy options and your blocked users list are available there.':
+        '打开个人资料，然后选择设置。你可以在那里管理隐私选项和已屏蔽用户。',
+    'How do I report a problem or give feedback?': '如何报告问题或提供反馈？',
+    'Use Contact support below to email us. Include what happened, the steps to reproduce it, and any relevant order number. Do not include your password or payment card details.':
+        '使用下方的联系支持按钮发送邮件。请描述问题、重现步骤以及相关订单号。请勿提供密码或完整银行卡信息。',
+    'Can I play music in a Party?': '我可以在 Party 房间播放音乐吗？',
+    'Party music sharing is currently available to the host on Android. It uses screen sharing, so review the confirmation before starting and share only audio you have permission to use.':
+        '目前仅支持 Android 房主在 Party 房间分享音乐。此功能会共享屏幕，请在开始前阅读确认信息，并且只分享你有权使用的音频。',
   };
 
   static const _french = {
@@ -509,6 +712,78 @@ class AppTranslations extends Translations {
     'Share ideas or report issues': 'Partager une idée ou signaler un problème',
     'Feedback form will be available in the next release.':
         'Le formulaire de commentaires sera disponible dans la prochaine version.',
+    'Music playback unavailable': 'Lecture de musique indisponible',
+    'Party music is currently available on Android only.':
+        'La lecture de musique dans une Party est actuellement disponible uniquement sur Android.',
+    'Share audio with the Party?': 'Partager l’audio avec la Party ?',
+    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
+        'Vamper partagera votre écran et l’audio de votre appareil afin que tout le monde entende ce fichier. Les participants de la Party peuvent voir le contenu de l’écran partagé. Ne diffusez que des fichiers audio que vous êtes autorisé à partager.',
+    'Continue': 'Continuer',
+    'The selected audio file could not be opened.':
+        'Impossible d’ouvrir le fichier audio sélectionné.',
+    'The audio filename must be 1–160 characters.':
+        'Le nom du fichier audio doit comporter entre 1 et 160 caractères.',
+    'Choose an audio file smaller than 100 MB.':
+        'Choisissez un fichier audio de moins de 100 Mo.',
+    'Unable to play music': 'Impossible de lire la musique',
+    'Music playback failed': 'Échec de la lecture audio',
+    'Unable to control music': 'Impossible de contrôler la musique',
+    'Start screen sharing before resuming the music.':
+        'Commencez le partage d’écran avant de reprendre la musique.',
+    'Music stopped locally': 'Lecture arrêtée sur cet appareil',
+    'The Party could not be notified that playback stopped.':
+        'Impossible d’informer la Party de l’arrêt de la lecture.',
+    'Music paused locally': 'Lecture mise en pause sur cet appareil',
+    'The Party could not be notified that playback paused.':
+        'Impossible d’informer la Party de la mise en pause.',
+    'Now playing': 'En cours de lecture',
+    'Music paused': 'Musique en pause',
+    'Choosing…': 'Sélection…',
+    'Play Music': 'Lire la musique',
+    'Pause': 'Pause',
+    'Resume': 'Reprendre',
+    'Stop Music': 'Arrêter la musique',
+    'Music sharing is currently Android only.':
+        'Le partage de musique est actuellement disponible uniquement sur Android.',
+    'How can we help?': 'Comment pouvons-nous vous aider ?',
+    'Find answers or contact our support team.':
+        'Trouvez des réponses ou contactez notre équipe d’assistance.',
+    'Search help articles': 'Rechercher dans les articles d’aide',
+    'Frequently asked questions': 'Questions fréquentes',
+    'No help articles match your search.':
+        'Aucun article d’aide ne correspond à votre recherche.',
+    'Still need help?': 'Vous avez encore besoin d’aide ?',
+    'Contact our support team by email.':
+        'Contactez notre équipe d’assistance par e-mail.',
+    'Contact support': 'Contacter l’assistance',
+    'Could not open email': 'Impossible d’ouvrir l’application e-mail',
+    'Please email us at @email': 'Envoyez-nous un e-mail à @email',
+    'Vamper support request': 'Demande d’assistance Vamper',
+    'Please describe the issue, what you expected to happen, and the steps to reproduce it.\n\nIf this is about a payment, include the order number. Do not include your password or full card details.':
+        'Veuillez décrire le problème, le résultat attendu et les étapes pour le reproduire.\n\nS’il s’agit d’un paiement, indiquez le numéro de commande. N’indiquez ni votre mot de passe ni les données complètes de votre carte.',
+    'I cannot sign in to my account': 'Je ne peux pas me connecter à mon compte',
+    'Check that your email and password are correct. If you forgot your password, use the password reset option on the sign-in screen. Contact support if you still cannot access your account.':
+        'Vérifiez votre adresse e-mail et votre mot de passe. Si vous avez oublié votre mot de passe, utilisez l’option de réinitialisation sur l’écran de connexion. Contactez l’assistance si vous ne pouvez toujours pas accéder à votre compte.',
+    'How do I change my language?': 'Comment changer la langue ?',
+    'Open Profile, tap Settings, then choose Language under App. Your selection is saved and applied to supported screens.':
+        'Ouvrez Profil, appuyez sur Paramètres, puis choisissez Langue dans la section Application. Votre choix est enregistré et appliqué aux écrans pris en charge.',
+    'Where can I see or buy VPC coins?': 'Où voir ou acheter des pièces VPC ?',
+    'Your coin balance appears at the top of Profile. Open the coin shop to view available packages and payment methods. If a completed payment does not appear, contact support with your order details before trying to pay again.':
+        'Votre solde apparaît en haut du Profil. Ouvrez la boutique de pièces pour consulter les offres et moyens de paiement. Si un paiement confirmé n’apparaît pas, contactez l’assistance avec les détails de la commande avant de réessayer.',
+    'How do I send a gift in a Party?': 'Comment offrir un cadeau dans une Party ?',
+    'Open the Party room and choose a participant or tap Gift Host. Select a gift and confirm the purchase using your available VPC coins.':
+        'Ouvrez la Party, choisissez un participant ou appuyez sur Offrir au propriétaire. Sélectionnez un cadeau et confirmez avec vos pièces VPC disponibles.',
+    'How can I manage privacy and blocked users?':
+        'Comment gérer la confidentialité et les utilisateurs bloqués ?',
+    'Open Profile, then Settings. Privacy options and your blocked users list are available there.':
+        'Ouvrez Profil, puis Paramètres. Vous y trouverez les options de confidentialité et la liste des utilisateurs bloqués.',
+    'How do I report a problem or give feedback?':
+        'Comment signaler un problème ou donner un avis ?',
+    'Use Contact support below to email us. Include what happened, the steps to reproduce it, and any relevant order number. Do not include your password or payment card details.':
+        'Utilisez le bouton Contacter l’assistance ci-dessous. Décrivez le problème, les étapes pour le reproduire et le numéro de commande si nécessaire. N’indiquez pas votre mot de passe ni les données complètes de votre carte.',
+    'Can I play music in a Party?': 'Puis-je diffuser de la musique dans une Party ?',
+    'Party music sharing is currently available to the host on Android. It uses screen sharing, so review the confirmation before starting and share only audio you have permission to use.':
+        'Le partage de musique est actuellement disponible pour l’hôte sur Android. Cette fonction utilise le partage d’écran : lisez l’avertissement avant de commencer et ne diffusez que des fichiers audio que vous êtes autorisé à utiliser.',
   };
 
   @override

@@ -939,8 +939,8 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
   }
 
   Widget _buildNoOpenOrders() {
-    return const Center(
-      child: Padding(
+    return Center(
+      child: const Padding(
         padding: EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

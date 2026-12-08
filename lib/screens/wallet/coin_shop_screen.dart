@@ -698,7 +698,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
                       padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
                       child: Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -940,7 +940,7 @@ class _CoinShopScreenState extends State<CoinShopScreen> {
 
   Widget _buildNoOpenOrders() {
     return Center(
-      child: const Padding(
+      child: Padding(
         padding: EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

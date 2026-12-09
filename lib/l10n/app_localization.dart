@@ -115,6 +115,11 @@ class AppTranslations extends Translations {
     'Blocked users': 'Blocked users',
     'Manage your block list': 'Manage your block list',
     'Private profile': 'Private profile',
+    'Profile Unavailable': 'Profile Unavailable',
+    'This profile is unavailable because one account has blocked the other.':
+        'This profile is unavailable because one account has blocked the other.',
+    'Unable to load this profile. Please try again.':
+        'Unable to load this profile. Please try again.',
     'Only approved people can view your profile':
         'Only approved people can view your profile',
     'Only mutual followers can view your profile':
@@ -364,6 +369,11 @@ class AppTranslations extends Translations {
     'Blocked users': 'Người dùng đã chặn',
     'Manage your block list': 'Quản lý danh sách chặn',
     'Private profile': 'Hồ sơ riêng tư',
+    'Profile Unavailable': 'Không thể xem hồ sơ',
+    'This profile is unavailable because one account has blocked the other.':
+        'Không thể xem hồ sơ này vì một trong hai tài khoản đã chặn tài khoản còn lại.',
+    'Unable to load this profile. Please try again.':
+        'Không thể tải hồ sơ này. Vui lòng thử lại.',
     'Only approved people can view your profile':
         'Chỉ người được chấp thuận mới xem được hồ sơ của bạn',
     'Only mutual followers can view your profile':
@@ -606,6 +616,11 @@ class AppTranslations extends Translations {
     'Blocked users': '已屏蔽用户',
     'Manage your block list': '管理屏蔽列表',
     'Private profile': '私密个人资料',
+    'Profile Unavailable': '无法查看个人资料',
+    'This profile is unavailable because one account has blocked the other.':
+        '由于其中一个账户屏蔽了另一个账户，无法查看此个人资料。',
+    'Unable to load this profile. Please try again.':
+        '无法加载此个人资料，请重试。',
     'Only approved people can view your profile': '仅获准用户可以查看你的个人资料',
     'Only mutual followers can view your profile': '仅互相关注的用户可以查看此个人资料',
     'Show online status': '显示在线状态',
@@ -826,6 +841,11 @@ class AppTranslations extends Translations {
     'Blocked users': 'Utilisateurs bloqués',
     'Manage your block list': 'Gérer votre liste de blocage',
     'Private profile': 'Profil privé',
+    'Profile Unavailable': 'Profil indisponible',
+    'This profile is unavailable because one account has blocked the other.':
+        'Ce profil est indisponible car l’un des comptes a bloqué l’autre.',
+    'Unable to load this profile. Please try again.':
+        'Impossible de charger ce profil. Veuillez réessayer.',
     'Only approved people can view your profile':
         'Seules les personnes autorisées peuvent voir votre profil',
     'Only mutual followers can view your profile':

@@ -29,6 +29,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
   final RxList<PostModel> _userPosts = <PostModel>[].obs;
   final RxBool _isLocalLoading = true.obs;
   final RxBool _isFollowing = false.obs;
+  final RxString _profileLoadError = ''.obs;
 
   @override
   void initState() {
@@ -38,21 +39,36 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
 
   Future<void> _loadProfileData() async {
     _isLocalLoading.value = true;
+    _profileLoadError.value = '';
+    try {
+      final profile = await _authController.fetchUserProfile(widget.userId);
+      if (profile == null) {
+        _profileLoadError.value =
+            'Unable to load this profile. Please try again.';
+        return;
+      }
+      _viewedUser.value = profile;
 
-    // 1. Fetch basic profile info
-    final profile = await _authController.fetchUserProfile(widget.userId);
-    _viewedUser.value = profile;
+      final posts = await _feedController.fetchUserPosts(widget.userId);
+      _userPosts.assignAll(posts);
 
-    // 2. Fetch user's moments (posts)
-    final posts = await _feedController.fetchUserPosts(widget.userId);
-    _userPosts.assignAll(posts);
-
-    // 3. Check follow status (if not self)
-    if (widget.userId != _authController.currentUser.value?.id) {
-      _isFollowing.value = await _authController.isFollowing(widget.userId);
+      if (widget.userId != _authController.currentUser.value?.id) {
+        _isFollowing.value = await _authController.isFollowing(widget.userId);
+      }
+    } catch (error) {
+      final message = error.toString().toLowerCase();
+      if (message.contains('private')) {
+        _profileLoadError.value = 'Only mutual followers can view your profile';
+      } else if (message.contains('blocking')) {
+        _profileLoadError.value =
+            'This profile is unavailable because one account has blocked the other.';
+      } else {
+        _profileLoadError.value =
+            'Unable to load this profile. Please try again.';
+      }
+    } finally {
+      _isLocalLoading.value = false;
     }
-
-    _isLocalLoading.value = false;
   }
 
   void _handleFollowToggle() async {
@@ -124,21 +140,42 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
 
       final user = _viewedUser.value;
       if (user == null) {
+        final isPrivate =
+            _profileLoadError.value ==
+            'Only mutual followers can view your profile';
         return Scaffold(
-          appBar: AppBar(title: const Text('Profile Unavailable')),
+          appBar: AppBar(
+            title: Text(
+              (isPrivate ? 'Private profile' : 'Profile Unavailable').tr,
+            ),
+          ),
           body: Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
-              children: const [
-                Icon(Icons.block, size: 80, color: AppColors.error),
-                SizedBox(height: 16),
-                Text(
-                  'This profile is unavailable due to user blocking.',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.bold,
+              children: [
+                const Icon(
+                  Icons.lock_outline,
+                  size: 80,
+                  color: AppColors.textLight,
+                ),
+                const SizedBox(height: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Text(
+                    _profileLoadError.value.tr,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: _loadProfileData,
+                  icon: const Icon(Icons.refresh),
+                  label: Text('Try again'.tr),
                 ),
               ],
             ),

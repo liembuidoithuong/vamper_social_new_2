@@ -907,7 +907,7 @@ class AuthController extends GetxController {
       return null;
     } catch (e) {
       print('Error fetching user profile: $e');
-      return null;
+      rethrow;
     }
   }
 

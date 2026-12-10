@@ -45,6 +45,7 @@ class _SwipeCardsScreenState extends State<SwipeCardsScreen> {
         },
       );
 
+      if (!mounted) return;
       if (response.data['success'] == true) {
         final List data = response.data['data'] ?? [];
         setState(() {
@@ -55,7 +56,7 @@ class _SwipeCardsScreenState extends State<SwipeCardsScreen> {
         setState(() => _isLoading = false);
       }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

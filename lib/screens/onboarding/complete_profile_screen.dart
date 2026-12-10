@@ -63,6 +63,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       },
     );
 
+    if (!mounted) return;
     if (picked != null) {
       setState(() {
         _selectedDate = picked;

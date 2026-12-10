@@ -462,6 +462,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                           initialAlignment: photo.alignment,
                           initialScale: photo.scale,
                         ));
+                        if (!mounted) return;
                         if (result is RepositionResult) {
                           setState(() {
                             _existingPhotos[index] = PostPhoto(
@@ -493,6 +494,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                           initialAlignment: _newImageAlignments[localIndex],
                           initialScale: _newImageScales[localIndex],
                         ));
+                        if (!mounted) return;
                         if (result is RepositionResult) {
                           setState(() {
                             _newImageAlignments[localIndex] = result.alignment;

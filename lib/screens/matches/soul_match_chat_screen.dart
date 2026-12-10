@@ -82,6 +82,7 @@ class _SoulMatchChatScreenState extends State<SoulMatchChatScreen> {
         data: {'sender_id': userId, 'receiver_id': partnerId, 'content': text},
       );
 
+      if (!mounted) return;
       if (response.data['success'] == true) {
         setState(() {
           _messages.add({'sender': 'me', 'text': text, 'time': DateTime.now()});
@@ -95,11 +96,13 @@ class _SoulMatchChatScreenState extends State<SoulMatchChatScreen> {
       }
     } catch (e) {
       print('Error sending soul match message: $e');
-      Get.snackbar(
-        'Error',
-        'Failed to send message',
-        snackPosition: SnackPosition.BOTTOM,
-      );
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          'Failed to send message',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
     }
   }
 

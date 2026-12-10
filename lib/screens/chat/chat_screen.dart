@@ -159,6 +159,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (file == null) return;
 
+    if (!mounted) return;
     final replyText = _replyingTo?.content;
     setState(() => _replyingTo = null);
 
@@ -169,6 +170,7 @@ class _ChatScreenState extends State<ChatScreen> {
       replyTo: replyText,
     );
 
+    if (!mounted) return;
     if (success) {
       _scrollToBottom();
     }
@@ -178,6 +180,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final XFile? file = await _picker.pickVideo(source: source);
     if (file == null) return;
 
+    if (!mounted) return;
     final replyText = _replyingTo?.content;
     setState(() => _replyingTo = null);
 
@@ -188,6 +191,7 @@ class _ChatScreenState extends State<ChatScreen> {
       replyTo: replyText,
     );
 
+    if (!mounted) return;
     if (success) {
       _scrollToBottom();
     }

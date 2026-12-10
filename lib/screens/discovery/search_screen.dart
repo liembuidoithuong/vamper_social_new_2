@@ -64,6 +64,7 @@ class _SearchScreenState extends State<SearchScreen>
         params: {'q': trimmed, 'user_id': currentUserId},
       );
 
+      if (!mounted) return;
       if (response.data['success'] == true) {
         final data = response.data['data'];
         final List rawUsers = data['users'] ?? [];
@@ -78,7 +79,7 @@ class _SearchScreenState extends State<SearchScreen>
         setState(() => _isLoading = false);
       }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

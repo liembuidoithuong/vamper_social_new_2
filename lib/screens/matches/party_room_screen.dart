@@ -3,8 +3,10 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:get/get.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -15,6 +17,8 @@ import '../../models/gift_model.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import 'create_party_screen.dart';
 import '../wallet/coin_shop_screen.dart';
+
+enum _ScreenShareState { idle, starting, sharing, stopping }
 
 class PartyRoomScreen extends StatefulWidget {
   final Map<String, dynamic> party;
@@ -42,7 +46,12 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   int get _viewerCount => _participants.isEmpty ? 1 : _participants.length;
 
   bool _isMuted = true;
-  bool _isScreenSharing = false;
+  _ScreenShareState _screenShareState = _ScreenShareState.idle;
+  bool get _isScreenSharing =>
+      _screenShareState == _ScreenShareState.sharing;
+  bool get _isScreenShareBusy =>
+      _screenShareState == _ScreenShareState.starting ||
+      _screenShareState == _ScreenShareState.stopping;
   bool _canShareScreen = false;
   bool _isMicLocked = false;
   String? _playingEffect;
@@ -234,6 +243,14 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     if (mounted) setState(() {});
   }
 
+  void _setScreenShareState(_ScreenShareState state) {
+    if (mounted) {
+      setState(() => _screenShareState = state);
+    } else {
+      _screenShareState = state;
+    }
+  }
+
   Future<void> _connectLiveKit(String url, String token) async {
     final oldRoom = _room;
     _room = null;
@@ -256,9 +273,15 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       ..on<TrackSubscribedEvent>((_) => _refreshRoomView())
       ..on<TrackUnsubscribedEvent>((_) => _refreshRoomView())
       ..on<LocalTrackPublishedEvent>((_) => _refreshRoomView())
-      ..on<LocalTrackUnpublishedEvent>((_) => _refreshRoomView())
       ..on<TrackMutedEvent>((_) => _refreshRoomView())
       ..on<TrackUnmutedEvent>((_) => _refreshRoomView())
+      ..on<LocalTrackUnpublishedEvent>((event) {
+        if (event.publication.source == TrackSource.screenShareVideo) {
+          unawaited(_handleScreenShareEnded());
+        } else {
+          _refreshRoomView();
+        }
+      })
       ..on<RoomReconnectedEvent>((_) {
         _roomConnected = true;
         _roomStatus = null;
@@ -383,8 +406,11 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
           self['is_mic_locked'] == true ||
           self['is_mic_locked'] == 1 ||
           self['is_mic_locked'] == '1';
+      final screenSharePermissionChanged =
+          canShareScreen != _canShareScreen;
+      final micPermissionChanged = isMicLocked != _isMicLocked;
       final permissionsChanged =
-          canShareScreen != _canShareScreen || isMicLocked != _isMicLocked;
+          screenSharePermissionChanged || micPermissionChanged;
       final newMessages = (data['messages'] as List? ?? const [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
@@ -495,10 +521,16 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
           }
           _isMuted = true;
         }
-        if (_isScreenSharing) {
+        if (screenSharePermissionChanged &&
+            !canShareScreen &&
+            _screenShareState != _ScreenShareState.idle) {
           if (_musicPlayer.playing) {
-            await _musicPlayer.pause();
-            await _publishPartyMusicStatus('paused');
+            try {
+              await _musicPlayer.pause();
+              await _publishPartyMusicStatus('paused');
+            } catch (error) {
+              debugPrint('Unable to pause Party music after access change: $error');
+            }
           }
           try {
             await _room?.localParticipant?.setScreenShareEnabled(false);
@@ -507,7 +539,8 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
               'Unable to stop screen sharing after access change: $error',
             );
           }
-          _isScreenSharing = false;
+          await _stopScreenShareForegroundService();
+          _screenShareState = _ScreenShareState.idle;
         }
         unawaited(_refreshMediaToken());
         if (mounted) setState(() {});
@@ -561,7 +594,8 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         debugPrint('Unable to dispose LiveKit room: $error');
       }
     }
-    _isScreenSharing = false;
+    await _stopScreenShareForegroundService();
+    _screenShareState = _ScreenShareState.idle;
     _roomConnected = false;
     if (_hasJoinedParty && notifyServer) {
       try {
@@ -688,10 +722,17 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   }
 
   Future<void> _takeSeat(int seatIndex) async {
+    if (_isScreenShareBusy) {
+      Get.snackbar(
+        'Please wait',
+        'Screen sharing is still starting or stopping.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
     try {
       if (_isScreenSharing) {
-        await _room?.localParticipant?.setScreenShareEnabled(false);
-        _isScreenSharing = false;
+        await _toggleScreenShare();
       }
       await _partyAction('take_seat', payload: {'seat_index': seatIndex});
       await _refreshMediaToken();
@@ -709,6 +750,14 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   Future<void> _leaveSeat() async {
     final currentIndex = userSeatIndex;
     if (currentIndex == null || currentIndex == 0) return;
+    if (_isScreenShareBusy) {
+      Get.snackbar(
+        'Please wait',
+        'Screen sharing is still starting or stopping.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
     try {
       if (_isScreenSharing) {
         await _toggleScreenShare();
@@ -1092,6 +1141,8 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
 
   void _showParticipantActions(Map<String, dynamic> participant) {
     final targetId = participant['user_id'].toString();
+    final isSelf =
+        targetId == _authController.currentUser.value?.id.toString();
     final canShareScreen =
         participant['can_share_screen'] == true ||
         participant['can_share_screen'] == 1 ||
@@ -1116,19 +1167,24 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.card_giftcard, color: Colors.pink),
-                title: const Text('Send a gift'),
-                onTap: () {
-                  Get.back();
-                  unawaited(
-                    _showPartyGiftPicker(
-                      targetId,
-                      participant['full_name']?.toString() ?? 'Participant',
-                    ),
-                  );
-                },
-              ),
+              if (!isSelf)
+                ListTile(
+                  leading: const Icon(
+                    Icons.card_giftcard,
+                    color: Colors.pink,
+                  ),
+                  title: const Text('Send a gift'),
+                  onTap: () {
+                    Get.back();
+                    unawaited(
+                      _showPartyGiftPicker(
+                        targetId,
+                        participant['full_name']?.toString() ??
+                            'Participant',
+                      ),
+                    );
+                  },
+                ),
               if (this.isHost)
                 ListTile(
                   leading: Icon(
@@ -1609,6 +1665,28 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     }
   }
 
+  Future<void> _handleScreenShareEnded() async {
+    if (_screenShareState == _ScreenShareState.idle) return;
+    _setScreenShareState(_ScreenShareState.idle);
+    _musicStartedScreenShare = false;
+    await _stopScreenShareForegroundService();
+    if (_musicPlayer.playing) {
+      try {
+        await _musicPlayer.pause();
+        await _publishPartyMusicStatus('paused');
+      } catch (error) {
+        debugPrint('Unable to publish Party music pause: $error');
+        if (mounted) {
+          Get.snackbar(
+            'Music paused locally'.tr,
+            'The Party could not be notified that playback paused.'.tr,
+            snackPosition: SnackPosition.BOTTOM,
+          );
+        }
+      }
+    }
+  }
+
   Future<void> _toggleScreenShare() async {
     if (!_canShareScreen) {
       Get.snackbar(
@@ -1634,9 +1712,31 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       );
       return;
     }
+    if (_isScreenShareBusy) {
+      Get.snackbar(
+        'Please wait',
+        'Screen sharing is still starting or stopping.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    bool? shareEnabled;
     try {
-      final shareEnabled = !_isScreenSharing;
-      if (!shareEnabled && _musicPlayer.playing) {
+      shareEnabled = !_isScreenSharing;
+      _screenShareState = shareEnabled
+          ? _ScreenShareState.starting
+          : _ScreenShareState.stopping;
+      if (shareEnabled == true &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        final capturePermissionGranted =
+            await Helper.requestCapturePermission();
+        if (!capturePermissionGranted) {
+          throw StateError('Screen capture permission was not granted.');
+        }
+        await _startScreenShareForegroundService();
+      }
+      if (shareEnabled == false && _musicPlayer.playing) {
         await _musicPlayer.pause();
         try {
           await _publishPartyMusicStatus('paused');
@@ -1649,18 +1749,70 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
           );
         }
       }
+
       await _room?.localParticipant?.setScreenShareEnabled(
         shareEnabled,
         captureScreenAudio: shareEnabled,
       );
-      if (mounted) setState(() => _isScreenSharing = shareEnabled);
+      if (shareEnabled == false &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        await _stopScreenShareForegroundService();
+      }
+      if (_screenShareState ==
+          (shareEnabled
+              ? _ScreenShareState.starting
+              : _ScreenShareState.stopping)) {
+        _setScreenShareState(
+          shareEnabled
+              ? _ScreenShareState.sharing
+              : _ScreenShareState.idle,
+        );
+      }
     } catch (error) {
+      if (shareEnabled == true &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        await _stopScreenShareForegroundService();
+      }
+      _setScreenShareState(_ScreenShareState.idle);
       debugPrint('Unable to change screen sharing state: $error');
       Get.snackbar(
         'Unable to share screen',
         error.toString(),
         snackPosition: SnackPosition.BOTTOM,
       );
+    }
+  }
+
+  Future<void> _startScreenShareForegroundService() async {
+    final initialized = await FlutterBackground.initialize(
+      androidConfig: const FlutterBackgroundAndroidConfig(
+        notificationTitle: 'Vamper Party',
+        notificationText: 'Your screen is being shared.',
+        notificationImportance: AndroidNotificationImportance.normal,
+        notificationIcon: AndroidResource(
+          name: 'ic_launcher',
+          defType: 'mipmap',
+        ),
+        shouldRequestBatteryOptimizationsOff: false,
+      ),
+    );
+    if (!initialized) {
+      throw StateError('Unable to initialize the screen-share service.');
+    }
+    final enabled = await FlutterBackground.enableBackgroundExecution();
+    if (!enabled) {
+      throw StateError('Unable to start the screen-share service.');
+    }
+  }
+
+  Future<void> _stopScreenShareForegroundService() async {
+    if (!FlutterBackground.isBackgroundExecutionEnabled) return;
+    try {
+      await FlutterBackground.disableBackgroundExecution();
+    } catch (error) {
+      debugPrint('Unable to stop the screen-share service: $error');
     }
   }
 

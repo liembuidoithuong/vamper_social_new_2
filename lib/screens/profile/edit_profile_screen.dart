@@ -80,6 +80,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         );
       },
     );
+    if (!mounted) return;
     if (picked != null && picked != _selectedDate) {
       setState(() {
         _selectedDate = picked;
@@ -136,7 +137,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         position.latitude, 
         position.longitude
       );
-      
+
+      if (!mounted) return;
       if (placemarks.isNotEmpty) {
         Placemark place = placemarks[0];
         String address = "${place.locality}, ${place.country}";
@@ -146,9 +148,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
     } catch (e) {
       print('❌ GPS Error: $e');
-      Get.snackbar('Error', 'Failed to get location: $e');
+      if (mounted) Get.snackbar('Error', 'Failed to get location: $e');
     } finally {
-      setState(() => _isDetectingLocation = false);
+      if (mounted) setState(() => _isDetectingLocation = false);
     }
   }
 

@@ -94,6 +94,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
         otpCode: code,
       );
 
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
@@ -113,17 +114,21 @@ class _VerificationScreenState extends State<VerificationScreen> {
       ));
       
     } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
 
-      Get.snackbar(
-        'Error',
-        e.toString(),
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: AppColors.error,
-        colorText: Colors.white,
-      );
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          e.toString(),
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: AppColors.error,
+          colorText: Colors.white,
+        );
+      }
     }
   }
 
@@ -133,7 +138,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
     try {
       // Call API to resend OTP
       final response = await _authService.sendOtp(email: widget.email);
-      
+
+      if (!mounted) return;
       Get.snackbar(
         'Success',
         response['message'] ?? 'Verification code sent!',
@@ -149,13 +155,15 @@ class _VerificationScreenState extends State<VerificationScreen> {
       _startResendTimer();
       
     } catch (e) {
-      Get.snackbar(
-        'Error',
-        e.toString(),
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: AppColors.error,
-        colorText: Colors.white,
-      );
+      if (mounted) {
+        Get.snackbar(
+          'Error',
+          e.toString(),
+          snackPosition: SnackPosition.BOTTOM,
+          backgroundColor: AppColors.error,
+          colorText: Colors.white,
+        );
+      }
     }
   }
 

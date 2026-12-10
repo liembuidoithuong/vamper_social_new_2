@@ -333,6 +333,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 : 'Could not disable 2FA.',
           );
         }
+        if (!mounted) return;
         setState(() => _twoFactorEnabled = false);
         Get.snackbar(
           'Security updated'.tr,
@@ -372,17 +373,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : 'Could not enable 2FA.',
         );
       }
+      if (!mounted) return;
       setState(() => _twoFactorEnabled = true);
       Get.snackbar(
         'Security updated'.tr,
         'Two-factor authentication enabled.'.tr,
       );
     } catch (error) {
-      Get.snackbar(
-        'Security update failed'.tr,
-        error.toString(),
-        snackPosition: SnackPosition.BOTTOM,
-      );
+      if (mounted) {
+        Get.snackbar(
+          'Security update failed'.tr,
+          error.toString(),
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
     }
   }
 

@@ -10,10 +10,12 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:get/get.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../controllers/auth_controller.dart';
 import '../../core/constants/api_constants.dart';
 import '../../models/gift_model.dart';
+import '../../services/party_system_audio.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import 'create_party_screen.dart';
 import '../wallet/coin_shop_screen.dart';
@@ -76,6 +78,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   int _lastEventId = 0;
   Room? _room;
   EventsListener<RoomEvent>? _roomListener;
+  LocalTrackPublication<LocalAudioTrack>? _systemAudioPublication;
   Timer? _syncTimer;
   bool _isDeletingParty = false;
 
@@ -539,6 +542,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
               'Unable to stop screen sharing after access change: $error',
             );
           }
+          await _stopSystemAudioTrack();
           await _stopScreenShareForegroundService();
           _screenShareState = _ScreenShareState.idle;
         }
@@ -578,6 +582,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         stopScreenShare: false,
       );
     }
+    await _stopSystemAudioTrack();
     final room = _room;
     _room = null;
     _roomListener?.dispose();
@@ -1669,6 +1674,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     if (_screenShareState == _ScreenShareState.idle) return;
     _setScreenShareState(_ScreenShareState.idle);
     _musicStartedScreenShare = false;
+    await _stopSystemAudioTrack();
     await _stopScreenShareForegroundService();
     if (_musicPlayer.playing) {
       try {
@@ -1687,7 +1693,71 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     }
   }
 
-  Future<void> _toggleScreenShare() async {
+  void _showScreenShareModePicker() {
+    if (_isScreenSharing) {
+      unawaited(_toggleScreenShare());
+      return;
+    }
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      Get.bottomSheet(
+        SafeArea(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Choose what to share',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  leading: const Icon(Icons.screen_share, color: Colors.blue),
+                  title: const Text('Entire screen'),
+                  subtitle: const Text(
+                    'Share everything visible on your screen.',
+                  ),
+                  onTap: () {
+                    Get.back();
+                    unawaited(
+                      _toggleScreenShare(fullScreenOnly: true),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.apps, color: Colors.deepPurple),
+                  title: const Text('A single app'),
+                  subtitle: const Text(
+                    'Choose one app to share in the system dialog.',
+                  ),
+                  onTap: () {
+                    Get.back();
+                    unawaited(
+                      _toggleScreenShare(fullScreenOnly: false),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    unawaited(_toggleScreenShare());
+  }
+
+  Future<void> _toggleScreenShare({
+    bool fullScreenOnly = false,
+  }) async {
     if (!_canShareScreen) {
       Get.snackbar(
         'Host approval required',
@@ -1720,23 +1790,32 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       );
       return;
     }
-    bool? shareEnabled;
+    var shareEnabled = false;
     try {
       shareEnabled = !_isScreenSharing;
       _screenShareState = shareEnabled
           ? _ScreenShareState.starting
           : _ScreenShareState.stopping;
-      if (shareEnabled == true &&
+      if (shareEnabled &&
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android) {
+        final microphonePermission =
+            await Permission.microphone.request();
+        if (!microphonePermission.isGranted) {
+          throw StateError(
+            'Microphone permission is required for system audio sharing.',
+          );
+        }
         final capturePermissionGranted =
-            await Helper.requestCapturePermission();
+            await Helper.requestCapturePermission(
+          fullScreenOnly: fullScreenOnly,
+        );
         if (!capturePermissionGranted) {
           throw StateError('Screen capture permission was not granted.');
         }
         await _startScreenShareForegroundService();
       }
-      if (shareEnabled == false && _musicPlayer.playing) {
+      if (!shareEnabled && _musicPlayer.playing) {
         await _musicPlayer.pause();
         try {
           await _publishPartyMusicStatus('paused');
@@ -1752,12 +1831,17 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
 
       await _room?.localParticipant?.setScreenShareEnabled(
         shareEnabled,
-        captureScreenAudio: shareEnabled,
+        captureScreenAudio: false,
       );
-      if (shareEnabled == false &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android) {
-        await _stopScreenShareForegroundService();
+      if (shareEnabled) {
+        await _startSystemAudioTrack();
+      }
+      if (!shareEnabled) {
+        await _stopSystemAudioTrack();
+        if (!kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android) {
+          await _stopScreenShareForegroundService();
+        }
       }
       if (_screenShareState ==
           (shareEnabled
@@ -1770,9 +1854,9 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         );
       }
     } catch (error) {
-      if (shareEnabled == true &&
-          !kIsWeb &&
+      if (!kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android) {
+        await _stopSystemAudioTrack();
         await _stopScreenShareForegroundService();
       }
       _setScreenShareState(_ScreenShareState.idle);
@@ -1782,6 +1866,37 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         error.toString(),
         snackPosition: SnackPosition.BOTTOM,
       );
+    }
+  }
+
+  Future<void> _startSystemAudioTrack() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    final track = await PartySystemAudio.start();
+    final publication =
+        await _room?.localParticipant?.publishAudioTrack(track);
+    if (publication == null) {
+      await PartySystemAudio.stop();
+      throw StateError('Unable to publish system audio.');
+    }
+    _systemAudioPublication = publication;
+  }
+
+  Future<void> _stopSystemAudioTrack() async {
+    final publication = _systemAudioPublication;
+    _systemAudioPublication = null;
+    if (publication != null) {
+      try {
+        await _room?.localParticipant?.removePublishedTrack(publication.sid);
+      } catch (error) {
+        debugPrint('Unable to unpublish system audio: $error');
+      }
+    }
+    try {
+      await PartySystemAudio.stop();
+    } catch (error) {
+      debugPrint('Unable to stop system audio capture: $error');
     }
   }
 
@@ -2376,7 +2491,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
                             : Icons.screen_share,
                         'Screen Share',
                         Colors.blue,
-                        _toggleScreenShare,
+                        _showScreenShareModePicker,
                       ),
                     if (!isHost)
                       _buildToolButton(

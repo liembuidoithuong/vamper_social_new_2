@@ -43,3 +43,7 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    implementation("io.github.webrtc-sdk:android:150.7871.04")
+}

@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
@@ -1901,31 +1900,12 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   }
 
   Future<void> _startScreenShareForegroundService() async {
-    final initialized = await FlutterBackground.initialize(
-      androidConfig: const FlutterBackgroundAndroidConfig(
-        notificationTitle: 'Vamper Party',
-        notificationText: 'Your screen is being shared.',
-        notificationImportance: AndroidNotificationImportance.normal,
-        notificationIcon: AndroidResource(
-          name: 'ic_launcher',
-          defType: 'mipmap',
-        ),
-        shouldRequestBatteryOptimizationsOff: false,
-      ),
-    );
-    if (!initialized) {
-      throw StateError('Unable to initialize the screen-share service.');
-    }
-    final enabled = await FlutterBackground.enableBackgroundExecution();
-    if (!enabled) {
-      throw StateError('Unable to start the screen-share service.');
-    }
+    await PartySystemAudio.startForeground();
   }
 
   Future<void> _stopScreenShareForegroundService() async {
-    if (!FlutterBackground.isBackgroundExecutionEnabled) return;
     try {
-      await FlutterBackground.disableBackgroundExecution();
+      await PartySystemAudio.stopForeground();
     } catch (error) {
       debugPrint('Unable to stop the screen-share service: $error');
     }

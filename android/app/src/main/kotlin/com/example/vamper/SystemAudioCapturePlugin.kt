@@ -9,6 +9,8 @@ import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import com.cloudwebrtc.webrtc.MethodCallHandlerImpl
@@ -45,6 +47,8 @@ class SystemAudioCapturePlugin(
         when (call.method) {
             "start" -> start(result)
             "stop" -> stop(result)
+            "startForeground" -> startForeground(result)
+            "stopForeground" -> stopForeground(result)
             else -> result.notImplemented()
         }
     }
@@ -117,12 +121,12 @@ class SystemAudioCapturePlugin(
             audioDeviceModule = adm
 
             val webRtcAudioRecord = getPrivateField(adm, "audioInput")
-            invokePublicMethod(webRtcAudioRecord, "initRecordingIfNeeded")
             setPrivateField(
                 webRtcAudioRecord,
-                "activeRecord",
+                "audioRecord",
                 record,
             )
+            invokePublicMethod(webRtcAudioRecord, "initRecordingIfNeeded")
 
             val factory = PeerConnectionFactory.builder()
                 .setAudioDeviceModule(adm)
@@ -180,6 +184,31 @@ class SystemAudioCapturePlugin(
                 null,
             )
         }
+    }
+
+    private fun startForeground(result: MethodChannel.Result) {
+        var completed = false
+        ScreenShareForegroundService.start(activity) {
+            if (!completed) {
+                completed = true
+                result.success(null)
+            }
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (!completed) {
+                completed = true
+                result.error(
+                    "foreground_start_timeout",
+                    "The screen-share foreground service did not start.",
+                    null,
+                )
+            }
+        }, 2_000)
+    }
+
+    private fun stopForeground(result: MethodChannel.Result) {
+        ScreenShareForegroundService.stop(activity)
+        result.success(null)
     }
 
     private fun stopNativeCapture() {

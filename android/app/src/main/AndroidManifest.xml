@@ -16,7 +16,7 @@
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-3940256099942544~3347511713" />
         <service
-            android:name="de.julianassmann.flutter_background.IsolateHolderService"
+            android:name=".ScreenShareForegroundService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

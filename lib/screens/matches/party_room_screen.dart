@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -509,17 +508,6 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
             );
           }
           _isScreenSharing = false;
-          if (!kIsWeb &&
-              defaultTargetPlatform == TargetPlatform.android &&
-              FlutterBackground.isBackgroundExecutionEnabled) {
-            try {
-              await FlutterBackground.disableBackgroundExecution();
-            } catch (error) {
-              debugPrint(
-                'Unable to stop screen-share background service: $error',
-              );
-            }
-          }
         }
         unawaited(_refreshMediaToken());
         if (mounted) setState(() {});
@@ -571,16 +559,6 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         await room.dispose();
       } catch (error) {
         debugPrint('Unable to dispose LiveKit room: $error');
-      }
-    }
-    if (_isScreenSharing &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
-        FlutterBackground.isBackgroundExecutionEnabled) {
-      try {
-        await FlutterBackground.disableBackgroundExecution();
-      } catch (error) {
-        debugPrint('Unable to stop the screen-share service: $error');
       }
     }
     _isScreenSharing = false;
@@ -714,11 +692,6 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       if (_isScreenSharing) {
         await _room?.localParticipant?.setScreenShareEnabled(false);
         _isScreenSharing = false;
-        if (!kIsWeb &&
-            defaultTargetPlatform == TargetPlatform.android &&
-            FlutterBackground.isBackgroundExecutionEnabled) {
-          await FlutterBackground.disableBackgroundExecution();
-        }
       }
       await _partyAction('take_seat', payload: {'seat_index': seatIndex});
       await _refreshMediaToken();
@@ -1676,41 +1649,11 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
           );
         }
       }
-      if (shareEnabled &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android) {
-        var hasBackgroundPermissions = await FlutterBackground.hasPermissions;
-        if (!hasBackgroundPermissions) {
-          hasBackgroundPermissions = await FlutterBackground.initialize(
-            androidConfig: const FlutterBackgroundAndroidConfig(
-              notificationTitle: 'Vamper Party',
-              notificationText: 'Your screen is being shared.',
-              notificationImportance: AndroidNotificationImportance.normal,
-              notificationIcon: AndroidResource(
-                name: 'ic_launcher',
-                defType: 'mipmap',
-              ),
-            ),
-          );
-        }
-        if (!hasBackgroundPermissions) {
-          throw StateError(
-            'Background screen-share permission was not granted.',
-          );
-        }
-      }
-
       await _room?.localParticipant?.setScreenShareEnabled(
         shareEnabled,
         captureScreenAudio: shareEnabled,
       );
       if (mounted) setState(() => _isScreenSharing = shareEnabled);
-      if (!shareEnabled &&
-          !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android &&
-          FlutterBackground.isBackgroundExecutionEnabled) {
-        await FlutterBackground.disableBackgroundExecution();
-      }
     } catch (error) {
       debugPrint('Unable to change screen sharing state: $error');
       Get.snackbar(

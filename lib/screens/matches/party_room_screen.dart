@@ -1798,13 +1798,6 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       if (shareEnabled &&
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android) {
-        final microphonePermission =
-            await Permission.microphone.request();
-        if (!microphonePermission.isGranted) {
-          throw StateError(
-            'Microphone permission is required for system audio sharing.',
-          );
-        }
         final capturePermissionGranted =
             await Helper.requestCapturePermission(
           fullScreenOnly: fullScreenOnly,
@@ -1833,7 +1826,19 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         captureScreenAudio: false,
       );
       if (shareEnabled) {
-        await _startSystemAudioTrack();
+        try {
+          await _startSystemAudioTrack();
+        } catch (error) {
+          debugPrint('Unable to start Party system audio: $error');
+          if (mounted) {
+            Get.snackbar(
+              'Screen sharing started',
+              'System audio is unavailable on this device. Your screen is still being shared.',
+              snackPosition: SnackPosition.BOTTOM,
+              duration: const Duration(seconds: 5),
+            );
+          }
+        }
       }
       if (!shareEnabled) {
         await _stopSystemAudioTrack();
@@ -1871,6 +1876,13 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   Future<void> _startSystemAudioTrack() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return;
+    }
+    final microphonePermission =
+        await Permission.microphone.request();
+    if (!microphonePermission.isGranted) {
+      throw StateError(
+        'Microphone permission is required for system audio sharing.',
+      );
     }
     final track = await PartySystemAudio.start();
     final publication =

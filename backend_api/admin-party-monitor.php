@@ -69,7 +69,7 @@ try {
             exit;
         }
 
-        $settings = liveKitSettings();
+        $settings = liveKitSettings($db);
         if ($settings === null) {
             http_response_code(503);
             echo json_encode(['success' => false, 'message' => 'LiveKit is not configured on the server.']);

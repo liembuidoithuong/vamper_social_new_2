@@ -158,7 +158,7 @@ try {
         $seatQuery->execute([':party_id' => $partyId, ':user_id' => $userId]);
         $member = $seatQuery->fetch(PDO::FETCH_ASSOC);
         $seatIndex = $member['seat_index'];
-        $settings = liveKitSettings();
+        $settings = liveKitSettings($db);
         $liveKitToken = $settings === null
             ? null
             : liveKitToken(
@@ -200,7 +200,7 @@ try {
 
     switch ($action) {
         case 'refresh_token':
-            $settings = liveKitSettings();
+            $settings = liveKitSettings($db);
             if ($settings === null) {
                 partyRoomRespond(503, [
                     'success' => false,
@@ -528,7 +528,7 @@ try {
             if (!$targetId || $targetId === $hostId || $targetId === $userId) {
                 partyRoomRespond(400, ['success' => false, 'message' => 'Choose another participant.']);
             }
-            $settings = liveKitSettings();
+            $settings = liveKitSettings($db);
             if ($settings === null) {
                 partyRoomRespond(503, ['success' => false, 'message' => 'LiveKit moderation is not configured on the server.']);
             }

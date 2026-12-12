@@ -1,14 +1,14 @@
 <?php
 
-function liveKitSettings(): ?array
+function liveKitSettingsFromValues(
+    string $url,
+    string $apiKey,
+    string $apiSecret
+): array
 {
-    $url = trim((string)getenv('LIVEKIT_URL'));
-    $apiKey = trim((string)getenv('LIVEKIT_API_KEY'));
-    $apiSecret = trim((string)getenv('LIVEKIT_API_SECRET'));
-
-    if ($url === '' || $apiKey === '' || $apiSecret === '') {
-        return null;
-    }
+    $url = trim($url);
+    $apiKey = trim($apiKey);
+    $apiSecret = trim($apiSecret);
 
     $parts = parse_url($url);
     if (!is_array($parts) || !in_array($parts['scheme'] ?? '', ['wss', 'ws'], true) || empty($parts['host'])) {
@@ -22,6 +22,54 @@ function liveKitSettings(): ?array
         'api_key' => $apiKey,
         'api_secret' => $apiSecret,
     ];
+}
+
+function liveKitSettings(?PDO $db = null): ?array
+{
+    $source = 'environment';
+    $databaseSettings = [];
+
+    if ($db !== null) {
+        try {
+            $statement = $db->query(
+                "SELECT `key`, `value` FROM settings
+                 WHERE `key` IN (
+                    'livekit_source',
+                    'livekit_url',
+                    'livekit_api_key',
+                    'livekit_api_secret'
+                 )"
+            );
+            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $databaseSettings[(string)$row['key']] = (string)$row['value'];
+            }
+            $source = $databaseSettings['livekit_source'] ?? 'environment';
+        } catch (PDOException $error) {
+            if (!str_contains(strtolower($error->getMessage()), "doesn't exist")) {
+                throw $error;
+            }
+        }
+    }
+
+    if ($source === 'database') {
+        $url = trim($databaseSettings['livekit_url'] ?? '');
+        $apiKey = trim($databaseSettings['livekit_api_key'] ?? '');
+        $apiSecret = trim($databaseSettings['livekit_api_secret'] ?? '');
+        if ($url === '' || $apiKey === '' || $apiSecret === '') {
+            throw new RuntimeException(
+                'LiveKit database configuration is incomplete.'
+            );
+        }
+        return liveKitSettingsFromValues($url, $apiKey, $apiSecret);
+    }
+
+    $url = trim((string)getenv('LIVEKIT_URL'));
+    $apiKey = trim((string)getenv('LIVEKIT_API_KEY'));
+    $apiSecret = trim((string)getenv('LIVEKIT_API_SECRET'));
+    if ($url === '' || $apiKey === '' || $apiSecret === '') {
+        return null;
+    }
+    return liveKitSettingsFromValues($url, $apiKey, $apiSecret);
 }
 
 function ensurePartyAdminMonitorTable(PDO $db): void

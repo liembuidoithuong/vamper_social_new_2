@@ -74,9 +74,9 @@ function adminIsHttpsUrl(string $url): bool
         && !isset($parts['pass']);
 }
 
-function adminClosePartyMedia(int $partyId): bool
+function adminClosePartyMedia(PDO $db, int $partyId): bool
 {
-    $settings = liveKitSettings();
+    $settings = liveKitSettings($db);
     if ($settings === null) {
         return false;
     }
@@ -266,6 +266,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'save_ai_moderation_settings', 'delete_ai_moderation_model', 'activate_ai_moderation_model',
         'save_local_vision_settings', 'add_content_filter_term', 'delete_content_filter_term',
         'import_content_filter_file' => 'settings',
+        'save_livekit_settings' => 'settings',
         'review_ai_moderation' => 'ai_moderation',
         'adjust_coins', 'save_polygon_payment_settings', 'save_solana_payment_settings',
         'save_configured_crypto_method' => 'finance',
@@ -859,7 +860,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     try {
                         $mediaServerAvailable = true;
                         if ((int)$party['is_live'] === 1 && $isLive === 0) {
-                            $mediaServerAvailable = adminClosePartyMedia((int)$partyId);
+                            $mediaServerAvailable = adminClosePartyMedia($db, (int)$partyId);
                         }
                         $db->beginTransaction();
                         $savedPassword = $isPrivate === 0
@@ -924,7 +925,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $mediaServerAvailable = true;
                 if ((int)$party['is_live'] === 1) {
-                    $mediaServerAvailable = adminClosePartyMedia((int)$partyId);
+                    $mediaServerAvailable = adminClosePartyMedia($db, (int)$partyId);
                 }
                 foreach (['party_members', 'party_messages', 'party_events', 'party_admin_monitors'] as $table) {
                     adminDeleteRowsIfTableExists($db, $table, 'party_id = :party_id', [':party_id' => $partyId]);
@@ -1881,6 +1882,103 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
+    } elseif ($postAction === 'save_livekit_settings') {
+        if (($_SESSION['admin_role'] ?? '') !== 'super_admin') {
+            http_response_code(403);
+            $error = 'Chỉ super admin mới có thể cấu hình LiveKit.';
+        } else {
+            $source = is_string($_POST['livekit_source'] ?? null)
+                ? $_POST['livekit_source']
+                : '';
+            $url = trim(is_string($_POST['livekit_url'] ?? null) ? $_POST['livekit_url'] : '');
+            $apiKey = trim(is_string($_POST['livekit_api_key'] ?? null) ? $_POST['livekit_api_key'] : '');
+            $apiSecret = trim(is_string($_POST['livekit_api_secret'] ?? null) ? $_POST['livekit_api_secret'] : '');
+
+            if (!in_array($source, ['environment', 'database'], true)) {
+                $error = 'Nguồn cấu hình LiveKit không hợp lệ.';
+            } elseif ($source === 'environment') {
+                $environmentUrl = trim((string)getenv('LIVEKIT_URL'));
+                $environmentKey = trim((string)getenv('LIVEKIT_API_KEY'));
+                $environmentSecret = trim((string)getenv('LIVEKIT_API_SECRET'));
+                if ($environmentUrl === '' || $environmentKey === '' || $environmentSecret === '') {
+                    $error = 'Cấu hình LiveKit trong biến môi trường chưa đầy đủ.';
+                } else {
+                    try {
+                        $settings = liveKitSettingsFromValues(
+                            $environmentUrl,
+                            $environmentKey,
+                            $environmentSecret
+                        );
+                        liveKitAdminRequest($settings, 'ListRooms', ['names' => []]);
+                        $db->beginTransaction();
+                        $saveSource = $db->prepare(
+                            'INSERT INTO settings (`key`, `value`) VALUES (:key, :value)
+                             ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)'
+                        );
+                        $saveSource->execute([
+                            ':key' => 'livekit_source',
+                            ':value' => 'environment',
+                        ]);
+                        writeAdminAudit(
+                            $db,
+                            (int)$_SESSION['admin_id'],
+                            'livekit_source_updated',
+                            'settings',
+                            'livekit',
+                            ['source' => 'environment']
+                        );
+                        $db->commit();
+                        $success = 'Đã chuyển LiveKit về cấu hình biến môi trường.';
+                    } catch (Throwable $exception) {
+                        if ($db->inTransaction()) $db->rollBack();
+                        error_log('LiveKit environment configuration test failed: ' . $exception->getMessage());
+                        $error = 'Không thể kết nối LiveKit bằng cấu hình biến môi trường.';
+                    }
+                }
+            } else {
+                $storedSecret = adminSettingValue($db, 'livekit_api_secret');
+                if ($apiSecret === '' && is_string($storedSecret)) {
+                    $apiSecret = $storedSecret;
+                }
+                if ($url === '' || $apiKey === '' || $apiSecret === '') {
+                    $error = 'Hãy nhập đủ URL, API key và API secret của LiveKit.';
+                } else {
+                    try {
+                        $settings = liveKitSettingsFromValues($url, $apiKey, $apiSecret);
+                        liveKitAdminRequest($settings, 'ListRooms', ['names' => []]);
+                        $db->beginTransaction();
+                        $saveSetting = $db->prepare(
+                            'INSERT INTO settings (`key`, `value`) VALUES (:key, :value)
+                             ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)'
+                        );
+                        foreach (
+                            [
+                                'livekit_source' => 'database',
+                                'livekit_url' => $url,
+                                'livekit_api_key' => $apiKey,
+                                'livekit_api_secret' => $apiSecret,
+                            ] as $key => $value
+                        ) {
+                            $saveSetting->execute([':key' => $key, ':value' => $value]);
+                        }
+                        writeAdminAudit(
+                            $db,
+                            (int)$_SESSION['admin_id'],
+                            'livekit_database_config_updated',
+                            'settings',
+                            'livekit',
+                            ['source' => 'database', 'url' => $url, 'api_key' => $apiKey]
+                        );
+                        $db->commit();
+                        $success = 'Đã lưu và kiểm tra cấu hình LiveKit tự chủ.';
+                    } catch (Throwable $exception) {
+                        if ($db->inTransaction()) $db->rollBack();
+                        error_log('LiveKit database configuration update failed: ' . $exception->getMessage());
+                        $error = 'Không thể kết nối hoặc lưu cấu hình LiveKit tự chủ.';
+                    }
+                }
+            }
+        }
     } elseif ($postAction === 'save_app_maintenance') {
         if (($_SESSION['admin_role'] ?? '') !== 'super_admin') {
             http_response_code(403);
@@ -2161,6 +2259,32 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'app_maintenance_message',
         'We are performing scheduled maintenance. Please try again soon.'
     ) ?? 'We are performing scheduled maintenance. Please try again soon.';
+    $liveKitSource = adminSettingValue($db, 'livekit_source', 'environment') ?? 'environment';
+    if (!in_array($liveKitSource, ['environment', 'database'], true)) {
+        $liveKitSource = 'environment';
+    }
+    $liveKitUrl = $liveKitSource === 'database'
+        ? (adminSettingValue($db, 'livekit_url', '') ?? '')
+        : trim((string)getenv('LIVEKIT_URL'));
+    $liveKitApiKey = $liveKitSource === 'database'
+        ? (adminSettingValue($db, 'livekit_api_key', '') ?? '')
+        : trim((string)getenv('LIVEKIT_API_KEY'));
+    $liveKitSecretConfigured =
+        adminSettingValue($db, 'livekit_api_secret') !== null
+        || trim((string)getenv('LIVEKIT_API_SECRET')) !== '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST'
+        && ($_POST['action'] ?? '') === 'save_livekit_settings'
+        && $error !== '') {
+        $liveKitSource = is_string($_POST['livekit_source'] ?? null)
+            ? $_POST['livekit_source']
+            : $liveKitSource;
+        $liveKitUrl = is_string($_POST['livekit_url'] ?? null)
+            ? trim($_POST['livekit_url'])
+            : $liveKitUrl;
+        $liveKitApiKey = is_string($_POST['livekit_api_key'] ?? null)
+            ? trim($_POST['livekit_api_key'])
+            : $liveKitApiKey;
+    }
     $admobConfig = [
         'enabled' => adminSettingValue($db, 'admob_enabled', '0') ?? '0',
         'test_mode' => adminSettingValue($db, 'admob_test_mode', '1') ?? '1',
@@ -4436,6 +4560,51 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 <?php elseif ($tab === 'settings'): ?>
                     <?php if ($adminRole === 'super_admin'): ?>
                     <div class="mx-auto max-w-5xl space-y-6">
+                        <section class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                            <div class="border-b border-gray-100 bg-gray-50/70 px-5 py-5 md:px-7">
+                                <div class="flex items-start gap-4">
+                                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-sky-700"><i class="fa-solid fa-server text-lg"></i></span>
+                                    <div>
+                                        <h2 class="text-lg font-bold text-gray-900">Cấu hình LiveKit</h2>
+                                        <p class="mt-1 text-sm leading-6 text-gray-600">Chọn dùng cấu hình biến môi trường hiện có hoặc chuyển toàn bộ Party, chat voice và voice match sang máy chủ LiveKit tự quản.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="p-5 md:p-7">
+                                <div class="mb-6 flex items-center gap-3 rounded-xl bg-sky-50 px-4 py-3 text-sky-900">
+                                    <i class="fa-solid fa-circle-info"></i>
+                                    <p class="text-sm font-semibold">Nguồn đang chọn: <?= $liveKitSource === 'database' ? 'Máy chủ LiveKit tự quản' : 'Biến môi trường / LiveKit Cloud' ?>.</p>
+                                </div>
+                                <form method="POST" class="space-y-5">
+                                    <input type="hidden" name="tab" value="settings">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                    <input type="hidden" name="action" value="save_livekit_settings">
+                                    <label class="block text-sm font-semibold text-gray-700">Nguồn cấu hình
+                                        <select name="livekit_source" class="mt-2 block w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-normal focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+                                            <option value="environment" <?= $liveKitSource === 'environment' ? 'selected' : '' ?>>Biến môi trường / LiveKit Cloud hiện tại</option>
+                                            <option value="database" <?= $liveKitSource === 'database' ? 'selected' : '' ?>>Máy chủ LiveKit tự quản</option>
+                                        </select>
+                                    </label>
+                                    <div class="grid gap-5 md:grid-cols-2">
+                                        <label class="block text-sm font-semibold text-gray-700">LiveKit WebSocket URL
+                                            <input name="livekit_url" value="<?= htmlspecialchars($liveKitUrl) ?>" maxlength="500" class="mt-2 block w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-normal focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100" placeholder="wss://livekit.example.com">
+                                            <span class="mt-1 block text-xs font-normal text-gray-500">Dùng ws:// hoặc wss://. Cổng HTTP LiveKit được suy ra từ host và port.</span>
+                                        </label>
+                                        <label class="block text-sm font-semibold text-gray-700">LiveKit API key
+                                            <input name="livekit_api_key" value="<?= htmlspecialchars($liveKitApiKey) ?>" maxlength="255" class="mt-2 block w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-normal focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100" placeholder="API key">
+                                        </label>
+                                    </div>
+                                    <label class="block text-sm font-semibold text-gray-700">LiveKit API secret
+                                        <input type="password" name="livekit_api_secret" maxlength="255" autocomplete="new-password" class="mt-2 block w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-normal focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100" placeholder="<?= $liveKitSecretConfigured ? 'Đã cấu hình — để trống để giữ nguyên' : 'Nhập API secret' ?>">
+                                        <span class="mt-1 block text-xs font-normal text-gray-500">Secret không được hiển thị lại. Khi chọn máy chủ tự quản, để trống nếu bạn muốn giữ secret đã lưu.</span>
+                                    </label>
+                                    <div class="flex flex-col gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                                        <p class="text-xs leading-5 text-gray-500">Khi lưu máy chủ tự quản, hệ thống sẽ gọi LiveKit ListRooms để kiểm tra API key/secret trước khi áp dụng.</p>
+                                        <button type="submit" class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-sky-800"><i class="fa-solid fa-floppy-disk"></i> Lưu & kiểm tra LiveKit</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </section>
                         <section class="overflow-hidden rounded-2xl border <?= $appMaintenanceEnabled ? 'border-amber-200' : 'border-gray-200' ?> bg-white shadow-sm">
                             <div class="border-b border-gray-100 bg-gray-50/70 px-5 py-5 md:px-7">
                                 <div class="flex items-start gap-4">

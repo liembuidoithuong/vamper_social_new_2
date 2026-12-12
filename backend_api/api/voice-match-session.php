@@ -160,7 +160,7 @@ try {
         voiceMatchRespond(200, ['success' => true]);
     }
 
-    $settings = liveKitSettings();
+    $settings = liveKitSettings($db);
     if ($settings === null) {
         voiceMatchRespond(503, [
             'success' => false,

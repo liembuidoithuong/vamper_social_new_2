@@ -33,7 +33,7 @@ try {
     }
 
     try {
-        $settings = liveKitSettings();
+        $settings = liveKitSettings($db);
         if ($settings !== null) {
             liveKitAdminRequest($settings, 'DeleteRoom', ['room' => 'vamper-party-' . (int)$party_id]);
         }

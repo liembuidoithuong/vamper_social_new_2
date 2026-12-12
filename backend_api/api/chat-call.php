@@ -100,7 +100,7 @@ if (!in_array($action, ['start', 'poll', 'accept', 'decline', 'end'], true)) {
 
 try {
     ensureChatCallTables($db);
-    $settings = liveKitSettings();
+    $settings = liveKitSettings($db);
     if ($settings === null) {
         chatCallRespond(503, [
             'success' => false,

@@ -9,7 +9,6 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:get/get.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:livekit_client/livekit_client.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../controllers/auth_controller.dart';
 import '../../core/constants/api_constants.dart';
@@ -77,7 +76,6 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
   int _lastEventId = 0;
   Room? _room;
   EventsListener<RoomEvent>? _roomListener;
-  LocalTrackPublication<LocalAudioTrack>? _systemAudioPublication;
   Timer? _syncTimer;
   bool _isDeletingParty = false;
 
@@ -1825,21 +1823,6 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
         shareEnabled,
         captureScreenAudio: false,
       );
-      if (shareEnabled) {
-        try {
-          await _startSystemAudioTrack();
-        } catch (error) {
-          debugPrint('Unable to start Party system audio: $error');
-          if (mounted) {
-            Get.snackbar(
-              'Screen sharing started',
-              'System audio is unavailable on this device. Your screen is still being shared.',
-              snackPosition: SnackPosition.BOTTOM,
-              duration: const Duration(seconds: 5),
-            );
-          }
-        }
-      }
       if (!shareEnabled) {
         await _stopSystemAudioTrack();
         if (!kIsWeb &&
@@ -1873,37 +1856,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
     }
   }
 
-  Future<void> _startSystemAudioTrack() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return;
-    }
-    final microphonePermission =
-        await Permission.microphone.request();
-    if (!microphonePermission.isGranted) {
-      throw StateError(
-        'Microphone permission is required for system audio sharing.',
-      );
-    }
-    final track = await PartySystemAudio.start();
-    final publication =
-        await _room?.localParticipant?.publishAudioTrack(track);
-    if (publication == null) {
-      await PartySystemAudio.stop();
-      throw StateError('Unable to publish system audio.');
-    }
-    _systemAudioPublication = publication;
-  }
-
   Future<void> _stopSystemAudioTrack() async {
-    final publication = _systemAudioPublication;
-    _systemAudioPublication = null;
-    if (publication != null) {
-      try {
-        await _room?.localParticipant?.removePublishedTrack(publication.sid);
-      } catch (error) {
-        debugPrint('Unable to unpublish system audio: $error');
-      }
-    }
     try {
       await PartySystemAudio.stop();
     } catch (error) {

@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:get/get.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -1797,7 +1796,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android) {
         final capturePermissionGranted =
-            await Helper.requestCapturePermission(
+            await PartySystemAudio.requestCapturePermission(
           fullScreenOnly: fullScreenOnly,
         );
         if (!capturePermissionGranted) {

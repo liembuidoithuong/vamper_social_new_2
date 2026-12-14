@@ -7,6 +7,7 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
@@ -18,6 +19,10 @@ import com.cloudwebrtc.webrtc.audio.LocalAudioTrack
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.MediaConstraints
@@ -26,10 +31,18 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.util.UUID
 
-class SystemAudioCapturePlugin(
-    private val activity: Activity,
-) : MethodChannel.MethodCallHandler {
+class SystemAudioCapturePlugin :
+    FlutterPlugin,
+    ActivityAware,
+    MethodChannel.MethodCallHandler,
+    PluginRegistry.ActivityResultListener {
     private val channelName = "vamper/system_audio"
+    private var activityBinding: ActivityPluginBinding? = null
+    private val currentActivity: Activity
+        get() = activityBinding?.activity
+            ?: throw IllegalStateException(
+                "The system audio plugin is not attached to an Activity.",
+            )
     private var audioRecord: AudioRecord? = null
     private var mediaProjection: MediaProjection? = null
     private var audioDeviceModule: JavaAudioDeviceModule? = null
@@ -38,19 +51,131 @@ class SystemAudioCapturePlugin(
     private var audioTrack: AudioTrack? = null
     private var streamId: String? = null
     private var trackId: String? = null
+    private var capturePermissionResult: MethodChannel.Result? = null
+    private val capturePermissionRequestCode = 94731
 
-    fun attach(messenger: BinaryMessenger) {
-        MethodChannel(messenger, channelName).setMethodCallHandler(this)
+    override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        attach(binding.binaryMessenger)
+    }
+
+    override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        channel?.setMethodCallHandler(null)
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        binding.addActivityResultListener(this)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() {
+        activityBinding?.removeActivityResultListener(this)
+        activityBinding = null
+    }
+
+    override fun onReattachedToActivityForConfigChanges(
+        binding: ActivityPluginBinding,
+    ) {
+        activityBinding = binding
+        binding.addActivityResultListener(this)
+    }
+
+    override fun onDetachedFromActivity() {
+        activityBinding?.removeActivityResultListener(this)
+        activityBinding = null
+    }
+
+    private var channel: MethodChannel? = null
+
+    private fun attach(messenger: BinaryMessenger) {
+        channel = MethodChannel(messenger, channelName)
+        channel?.setMethodCallHandler(this)
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: android.content.Intent?,
+    ): Boolean {
+        if (requestCode != capturePermissionRequestCode) return false
+        handleCapturePermissionResult(resultCode, data)
+        return true
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "start" -> start(result)
             "stop" -> stop(result)
+            "requestCapturePermission" -> requestCapturePermission(call, result)
             "startForeground" -> startForeground(result)
             "stopForeground" -> stopForeground(result)
             else -> result.notImplemented()
         }
+
+    }
+
+    private fun handleCapturePermissionResult(
+        resultCode: Int,
+        data: android.content.Intent?,
+    ) {
+        val pendingResult = capturePermissionResult
+        capturePermissionResult = null
+        if (pendingResult == null) return
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            pendingResult.success(false)
+            return
+        }
+        try {
+            val plugin = FlutterWebRTCPlugin.sharedSingleton
+                ?: throw IllegalStateException(
+                    "Flutter WebRTC is not attached.",
+                )
+            val handler = getPrivateField(plugin, "methodCallHandler")
+            val getUserMediaImpl = getPrivateField(handler, "getUserMediaImpl")
+            setPrivateField(
+                getUserMediaImpl,
+                "mediaProjectionData",
+                data,
+            )
+            pendingResult.success(true)
+        } catch (error: Throwable) {
+            pendingResult.error(
+                "capture_permission_failed",
+                error.message ?: "Unable to save screen capture permission.",
+                null,
+            )
+        }
+    }
+
+    private fun requestCapturePermission(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        if (capturePermissionResult != null) {
+            result.error(
+                "capture_permission_in_progress",
+                "A screen capture permission request is already active.",
+                null,
+            )
+            return
+        }
+        val fullScreenOnly = call.argument<Boolean>("fullScreenOnly") == true
+        val projectionManager =
+            currentActivity.getSystemService(MediaProjectionManager::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val config = if (fullScreenOnly) {
+                MediaProjectionConfig.createConfigForDefaultDisplay()
+            } else {
+                MediaProjectionConfig.createConfigForUserChoice()
+            }
+            projectionManager.createScreenCaptureIntent(config)
+        } else {
+            projectionManager.createScreenCaptureIntent()
+        }
+        capturePermissionResult = result
+        currentActivity.startActivityForResult(
+            intent,
+            capturePermissionRequestCode,
+        )
     }
 
     private fun start(result: MethodChannel.Result) {
@@ -72,7 +197,7 @@ class SystemAudioCapturePlugin(
 
             val permissionIntent = getMediaProjectionPermissionIntent()
             val projectionManager =
-                activity.getSystemService(MediaProjectionManager::class.java)
+                currentActivity.getSystemService(MediaProjectionManager::class.java)
             val projection = projectionManager.getMediaProjection(
                 Activity.RESULT_OK,
                 permissionIntent,
@@ -109,7 +234,9 @@ class SystemAudioCapturePlugin(
                 .build()
             audioRecord = record
 
-            val adm = JavaAudioDeviceModule.builder(activity.applicationContext)
+            val adm = JavaAudioDeviceModule.builder(
+                currentActivity.applicationContext,
+            )
                 .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
                 .setAudioFormat(AudioFormat.ENCODING_PCM_16BIT)
                 .setInputSampleRate(48000)
@@ -188,7 +315,7 @@ class SystemAudioCapturePlugin(
 
     private fun startForeground(result: MethodChannel.Result) {
         var completed = false
-        ScreenShareForegroundService.start(activity) {
+        ScreenShareForegroundService.start(currentActivity) {
             if (!completed) {
                 completed = true
                 result.success(null)
@@ -207,7 +334,7 @@ class SystemAudioCapturePlugin(
     }
 
     private fun stopForeground(result: MethodChannel.Result) {
-        ScreenShareForegroundService.stop(activity)
+        ScreenShareForegroundService.stop(currentActivity)
         result.success(null)
     }
 

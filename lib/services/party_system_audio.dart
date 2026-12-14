@@ -8,6 +8,16 @@ class PartySystemAudio {
     await _channel.invokeMethod<void>('stop');
   }
 
+  static Future<bool> requestCapturePermission({
+    required bool fullScreenOnly,
+  }) async {
+    final granted = await _channel.invokeMethod<bool>(
+      'requestCapturePermission',
+      {'fullScreenOnly': fullScreenOnly},
+    );
+    return granted == true;
+  }
+
   static Future<void> startForeground() async {
     await _channel.invokeMethod<void>('startForeground');
   }

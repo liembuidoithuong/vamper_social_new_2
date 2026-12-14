@@ -1828,7 +1828,7 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       final isPlaying = isLinkedMedia
           ? _partyVideoController.isPlaying
           : _musicPlayer.playing;
-      final positionMs = isVideo
+      final positionMs = isLinkedMedia
           ? _partyVideoController.positionMs
           : _musicPlayer.position.inMilliseconds;
       final nextStatus = isPlaying ? 'paused' : 'playing';

@@ -15,7 +15,7 @@ $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '*';
 // 3. Set Master Headers
 header("Access-Control-Allow-Origin: $origin");
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Origin, Accept, ngrok-skip-browser-warning");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Origin, Accept, Range, ngrok-skip-browser-warning");
 if ($origin !== '*') {
     header("Access-Control-Allow-Credentials: true");
 }

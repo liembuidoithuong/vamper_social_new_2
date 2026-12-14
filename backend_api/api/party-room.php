@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/LiveKit.php';
 require_once __DIR__ . '/libs/GiftSystem.php';
+require_once __DIR__ . '/libs/PartyMusic.php';
 
 function partyRoomRespond(int $status, array $body): void
 {
@@ -276,6 +277,38 @@ try {
             );
             $musicQuery->execute([':party_id' => $partyId]);
             $musicStatus = $musicQuery->fetchColumn();
+            $musicStatus = is_string($musicStatus)
+                ? json_decode($musicStatus, true)
+                : null;
+            if (
+                is_array($musicStatus)
+                && in_array($musicStatus['status'] ?? null, ['playing', 'paused'], true)
+            ) {
+                $assetId = $musicStatus['asset_id'] ?? null;
+                $provider = $musicStatus['provider'] ?? null;
+                $mediaId = $musicStatus['media_id'] ?? null;
+                $isLinkedMedia = partyMusicProviderMediaIdIsValid($provider, $mediaId);
+                $musicAsset = !$isLinkedMedia && is_string($assetId)
+                    && preg_match('/^[a-f0-9]{32}$/', $assetId)
+                    ? partyMusicAsset($db, $assetId, $partyId)
+                    : null;
+                if ($isLinkedMedia) {
+                    $musicStatus['asset_id'] = null;
+                } elseif ($musicAsset && is_string($assetId)) {
+                    $musicStatus['stream_url'] = partyMusicStreamUrl(
+                        $db,
+                        $assetId,
+                        $partyId,
+                        $userId
+                    );
+                } else {
+                    $musicStatus = [
+                        'status' => 'stopped',
+                        'track_name' => '',
+                        'asset_id' => null,
+                    ];
+                }
+            }
 
             $adminMonitorsQuery = $db->prepare(
                 'SELECT admin_name FROM party_admin_monitors
@@ -300,9 +333,8 @@ try {
                     'admin_monitors' => $adminMonitorsQuery->fetchAll(PDO::FETCH_COLUMN),
                     'messages' => $messagesQuery->fetchAll(PDO::FETCH_ASSOC),
                     'events' => $eventsQuery->fetchAll(PDO::FETCH_ASSOC),
-                    'music_status' => is_string($musicStatus)
-                        ? json_decode($musicStatus, true)
-                        : null,
+                    'music_status' => $musicStatus,
+                    'server_time_ms' => (int)round(microtime(true) * 1000),
                     'self' => [
                         'seat_index' => $member['seat_index'] === null ? null : (int)$member['seat_index'],
                         'is_hand_raised' => (int)$member['is_hand_raised'],
@@ -406,28 +438,74 @@ try {
             }
             $status = $data['status'] ?? null;
             $trackName = trim((string)($data['track_name'] ?? ''));
+            $assetId = $data['asset_id'] ?? null;
+            $provider = $data['provider'] ?? null;
+            $mediaId = $data['media_id'] ?? null;
+            $positionMs = filter_var($data['position_ms'] ?? 0, FILTER_VALIDATE_INT);
+            $hasAsset = is_string($assetId)
+                && preg_match('/^[a-f0-9]{32}$/', $assetId)
+                && partyMusicAsset($db, $assetId, $partyId);
+            $hasLinkedMedia = partyMusicProviderMediaIdIsValid($provider, $mediaId);
             if (
                 !is_string($status)
                 || !in_array($status, ['playing', 'paused', 'stopped'], true)
                 || mb_strlen($trackName) > 160
-                || ($status !== 'stopped' && $trackName === '')
+                || $positionMs === false
+                || $positionMs < 0
+                || $positionMs > 604800000
+                || ($status !== 'stopped' && (
+                    $trackName === ''
+                    || (bool)$hasAsset === (bool)$hasLinkedMedia
+                ))
             ) {
                 partyRoomRespond(400, ['success' => false, 'message' => 'Music status is invalid.']);
             }
             $musicPayload = json_encode([
                 'status' => $status,
                 'track_name' => $status === 'stopped' ? '' : $trackName,
+                'asset_id' => $status === 'stopped' || $hasLinkedMedia ? null : $assetId,
+                'provider' => $status === 'stopped' || !$hasLinkedMedia ? null : $provider,
+                'media_id' => $status === 'stopped' || !$hasLinkedMedia ? null : $mediaId,
+                'position_ms' => $status === 'stopped' ? 0 : $positionMs,
+                'updated_at_ms' => (int)round(microtime(true) * 1000),
             ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            $musicEvent = $db->prepare(
-                "INSERT INTO party_events
-                    (party_id, user_id, event_type, payload, created_at)
-                 VALUES (:party_id, :user_id, 'music', :payload, UTC_TIMESTAMP())"
+            $latestMusicQuery = $db->prepare(
+                "SELECT id, user_id, payload FROM party_events
+                 WHERE party_id = :party_id AND event_type = 'music'
+                 ORDER BY id DESC LIMIT 1"
             );
-            $musicEvent->execute([
-                ':party_id' => $partyId,
-                ':user_id' => $userId,
-                ':payload' => $musicPayload,
-            ]);
+            $latestMusicQuery->execute([':party_id' => $partyId]);
+            $latestMusicEvent = $latestMusicQuery->fetch(PDO::FETCH_ASSOC);
+            $previousMusicPayload = is_array($latestMusicEvent)
+                ? json_decode((string)$latestMusicEvent['payload'], true)
+                : null;
+            $samePlayingTrack = is_array($previousMusicPayload)
+                && $status === ($previousMusicPayload['status'] ?? null)
+                && $status !== 'stopped'
+                && $assetId === ($previousMusicPayload['asset_id'] ?? null)
+                && ($hasLinkedMedia ? $provider : null) === ($previousMusicPayload['provider'] ?? null)
+                && ($hasLinkedMedia ? $mediaId : null) === ($previousMusicPayload['media_id'] ?? null)
+                && (int)$latestMusicEvent['user_id'] === $userId;
+            if ($samePlayingTrack) {
+                $musicEvent = $db->prepare(
+                    'UPDATE party_events SET payload = :payload WHERE id = :id'
+                );
+                $musicEvent->execute([
+                    ':payload' => $musicPayload,
+                    ':id' => $latestMusicEvent['id'],
+                ]);
+            } else {
+                $musicEvent = $db->prepare(
+                    "INSERT INTO party_events
+                        (party_id, user_id, event_type, payload, created_at)
+                     VALUES (:party_id, :user_id, 'music', :payload, UTC_TIMESTAMP())"
+                );
+                $musicEvent->execute([
+                    ':party_id' => $partyId,
+                    ':user_id' => $userId,
+                    ':payload' => $musicPayload,
+                ]);
+            }
             partyRoomRespond(200, ['success' => true]);
 
         case 'react':

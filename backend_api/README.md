@@ -18,6 +18,45 @@ issues short-lived room tokens. Microphone publishing is limited to speaker
 seats; screen sharing is limited to the host or a seated participant explicitly
 approved by the host. A host or co-host can lock a participant's microphone.
 
+## Shared Party music
+
+The Party host can upload an MP3, MP4 with a supported audio track, M4A, AAC,
+or WAV file up to 10 GB. Uploads use verified 8 MB chunks and can resume when
+the host selects the same file again; incomplete sessions expire after 24
+hours. The API stores completed files in `api/uploads/party_music`, sends
+members a signed, short-lived stream URL, and synchronizes play/pause/stop
+state through Party polling. Every client plays the protected file locally;
+music is not published as a LiveKit audio track.
+
+The host can also add a YouTube, TikTok, or Spotify link. Each member plays the
+provider's official embedded player, with Party controls synchronizing track
+selection and play/pause. Playback position is approximate where the provider
+supports it; Spotify playback may require a tap or an eligible Spotify account
+on each device. Vamper does not download, extract, or rebroadcast media from
+these platforms. Provider availability, ads, regional restrictions, and
+playback policies apply independently on each device. This provider playback
+is not a LiveKit audio track.
+
+The PHP process needs write access to the music upload directory and a 64-bit
+runtime. The API creates its Party music tables on first use and upgrades the
+asset size column to `BIGINT`; the database user therefore needs `CREATE` and
+`ALTER` permissions. Configure PHP for individual chunks, not the full file:
+`upload_max_filesize=8M`, `post_max_size=12M`, and `max_input_time=0`. Configure
+the web server or reverse proxy to accept request bodies of at least 12 MB
+(for Nginx, `client_max_body_size 12m`). The host must have at least 10 GB of
+free disk space for a single maximum-size upload, plus room for other active
+uploads and retained assets. Full completed files and stream links expire
+after seven days; incomplete upload chunks expire after 24 hours. Expired
+files are removed in batches on subsequent uploads. To enforce storage
+retention even when no new music is uploaded, schedule
+`php backend_api/scripts/cleanup-party-music.php` to run daily. Apache
+deployments block direct access with the included `.htaccess`; Nginx
+deployments must also deny direct requests to
+`/api/uploads/party_music/`.
+
+The Party screen-share controls are temporarily hidden in Flutter. Existing
+LiveKit server permissions and Android capture code are left in place.
+
 ## Admin portal
 
 The PHP admin portal and API use the `VAMPER_DB_HOST`, `VAMPER_DB_NAME`,

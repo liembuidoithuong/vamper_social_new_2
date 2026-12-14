@@ -217,24 +217,41 @@ class AppTranslations extends Translations {
     'Share ideas or report issues': 'Share ideas or report issues',
     'Feedback form will be available in the next release.':
         'Feedback form will be available in the next release.',
-    'Music playback unavailable': 'Music playback unavailable',
-    'Party music is currently available on Android only.':
-        'Party music is currently available on Android only.',
-    'Share audio with the Party?': 'Share audio with the Party?',
-    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
-        'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.',
-    'Continue': 'Continue',
-    'The selected audio file could not be opened.':
-        'The selected audio file could not be opened.',
-    'The audio filename must be 1–160 characters.':
-        'The audio filename must be 1–160 characters.',
-    'Choose an audio file smaller than 100 MB.':
-        'Choose an audio file smaller than 100 MB.',
+    'The selected audio file could not be read.':
+        'The selected audio file could not be read.',
+    'Choose an audio file up to 10 GB.':
+        'Choose an audio file up to 10 GB.',
+    'Cancel upload': 'Cancel upload',
+    'The music upload response was incomplete.':
+        'The music upload response was incomplete.',
+    'Unable to play Party music': 'Unable to play Party music',
+    'Unable to play Party video': 'Unable to play Party video',
+    'The video platform could not play this link. Check that it is public and embeddable.':
+        'The video platform could not play this link. Check that it is public and embeddable.',
+    'Unsupported video link': 'Unsupported video link',
+    'Paste a public YouTube video or canonical TikTok video link.':
+        'Paste a public YouTube video or canonical TikTok video link.',
+    'Play a video link': 'Play a video link',
+    'Paste a YouTube or TikTok video URL': 'Paste a YouTube or TikTok video URL',
+    'Video uses the official platform player. Each device may need a tap to start playback.':
+        'Video uses the official platform player. Each device may need a tap to start playback.',
+    'Add a music link': 'Add a music link',
+    'Paste a Spotify, YouTube, or TikTok link':
+        'Paste a Spotify, YouTube, or TikTok link',
+    'Paste a Spotify, YouTube, or TikTok link.':
+        'Paste a Spotify, YouTube, or TikTok link.',
+    'Links use official provider players. Each device may need a tap to start playback.':
+        'Links use official provider players. Each device may need a tap to start playback.',
+    'Unsupported music link': 'Unsupported music link',
+    'Unable to play linked media': 'Unable to play linked media',
+    'Spotify could not load this link. Check that it is available and embeddable.':
+        'Spotify could not load this link. Check that it is available and embeddable.',
+    'Tap to hear Party music': 'Tap to hear Party music',
+    'Unable to stop music': 'Unable to stop music',
+    'Could not notify everyone in the Party that music stopped.':
+        'Could not notify everyone in the Party that music stopped.',
     'Unable to play music': 'Unable to play music',
-    'Music playback failed': 'Music playback failed',
     'Unable to control music': 'Unable to control music',
-    'Start screen sharing before resuming the music.':
-        'Start screen sharing before resuming the music.',
     'Music stopped locally': 'Music stopped locally',
     'The Party could not be notified that playback stopped.':
         'The Party could not be notified that playback stopped.',
@@ -243,13 +260,14 @@ class AppTranslations extends Translations {
         'The Party could not be notified that playback paused.',
     'Now playing': 'Now playing',
     'Music paused': 'Music paused',
+    'Continue': 'Continue',
     'Choosing…': 'Choosing…',
     'Play Music': 'Play Music',
+    'Video link': 'Video link',
+    'Music link': 'Music link',
     'Pause': 'Pause',
     'Resume': 'Resume',
     'Stop Music': 'Stop Music',
-    'Music sharing is currently Android only.':
-        'Music sharing is currently Android only.',
     'How can we help?': 'How can we help?',
     'Find answers or contact our support team.':
         'Find answers or contact our support team.',
@@ -467,24 +485,41 @@ class AppTranslations extends Translations {
     'Share ideas or report issues': 'Chia sẻ ý tưởng hoặc báo cáo sự cố',
     'Feedback form will be available in the next release.':
         'Biểu mẫu phản hồi sẽ có trong phiên bản tiếp theo.',
-    'Music playback unavailable': 'Không thể phát nhạc',
-    'Party music is currently available on Android only.':
-        'Hiện tại chỉ hỗ trợ phát nhạc trong phòng Party trên Android.',
-    'Share audio with the Party?': 'Chia sẻ âm thanh với phòng Party?',
-    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
-        'Vamper sẽ chia sẻ màn hình và âm thanh thiết bị để mọi người nghe được tệp này. Người tham gia phòng Party có thể nhìn thấy nội dung trên màn hình đang chia sẻ. Chỉ phát âm thanh mà bạn có quyền chia sẻ.',
-    'Continue': 'Tiếp tục',
-    'The selected audio file could not be opened.':
-        'Không thể mở tệp âm thanh đã chọn.',
-    'The audio filename must be 1–160 characters.':
-        'Tên tệp âm thanh phải dài từ 1 đến 160 ký tự.',
-    'Choose an audio file smaller than 100 MB.':
-        'Hãy chọn tệp âm thanh nhỏ hơn 100 MB.',
+    'The selected audio file could not be read.':
+        'Không thể đọc tệp âm thanh đã chọn.',
+    'Choose an audio file up to 10 GB.':
+        'Hãy chọn tệp âm thanh tối đa 10 GB.',
+    'Cancel upload': 'Hủy tải lên',
+    'The music upload response was incomplete.':
+        'Phản hồi tải nhạc lên không đầy đủ.',
+    'Unable to play Party music': 'Không thể phát nhạc trong Party',
+    'Unable to play Party video': 'Không thể phát video trong Party',
+    'The video platform could not play this link. Check that it is public and embeddable.':
+        'Nền tảng video không phát được liên kết này. Hãy kiểm tra video ở chế độ công khai và cho phép nhúng.',
+    'Unsupported video link': 'Liên kết video không được hỗ trợ',
+    'Paste a public YouTube video or canonical TikTok video link.':
+        'Dán liên kết video YouTube công khai hoặc liên kết TikTok chuẩn.',
+    'Play a video link': 'Phát từ liên kết video',
+    'Paste a YouTube or TikTok video URL': 'Dán URL video YouTube hoặc TikTok',
+    'Video uses the official platform player. Each device may need a tap to start playback.':
+        'Video phát qua trình phát chính thức của nền tảng. Mỗi thiết bị có thể cần chạm để bắt đầu phát.',
+    'Add a music link': 'Thêm liên kết nhạc',
+    'Paste a Spotify, YouTube, or TikTok link':
+        'Dán liên kết Spotify, YouTube hoặc TikTok',
+    'Paste a Spotify, YouTube, or TikTok link.':
+        'Dán liên kết Spotify, YouTube hoặc TikTok.',
+    'Links use official provider players. Each device may need a tap to start playback.':
+        'Liên kết dùng trình phát chính thức của nền tảng. Mỗi thiết bị có thể cần chạm để bắt đầu phát.',
+    'Unsupported music link': 'Liên kết nhạc không được hỗ trợ',
+    'Unable to play linked media': 'Không thể phát nội dung liên kết',
+    'Spotify could not load this link. Check that it is available and embeddable.':
+        'Spotify không thể tải liên kết này. Hãy kiểm tra nội dung còn khả dụng và cho phép nhúng.',
+    'Tap to hear Party music': 'Chạm để nghe nhạc trong Party',
+    'Unable to stop music': 'Không thể dừng nhạc',
+    'Could not notify everyone in the Party that music stopped.':
+        'Không thể thông báo cho mọi người trong Party rằng nhạc đã dừng.',
     'Unable to play music': 'Không thể phát nhạc',
-    'Music playback failed': 'Phát nhạc thất bại',
     'Unable to control music': 'Không thể điều khiển nhạc',
-    'Start screen sharing before resuming the music.':
-        'Hãy bắt đầu chia sẻ màn hình trước khi phát nhạc trở lại.',
     'Music stopped locally': 'Đã dừng nhạc trên thiết bị',
     'The Party could not be notified that playback stopped.':
         'Không thể thông báo cho phòng Party rằng nhạc đã dừng.',
@@ -493,13 +528,14 @@ class AppTranslations extends Translations {
         'Không thể thông báo cho phòng Party rằng nhạc đã tạm dừng.',
     'Now playing': 'Đang phát',
     'Music paused': 'Nhạc đã tạm dừng',
+    'Continue': 'Tiếp tục',
     'Choosing…': 'Đang chọn…',
     'Play Music': 'Phát nhạc',
+    'Video link': 'Link video',
+    'Music link': 'Liên kết nhạc',
     'Pause': 'Tạm dừng',
     'Resume': 'Phát tiếp',
     'Stop Music': 'Dừng nhạc',
-    'Music sharing is currently Android only.':
-        'Hiện tại chỉ hỗ trợ chia sẻ nhạc trên Android.',
     'How can we help?': 'Chúng tôi có thể giúp gì cho bạn?',
     'Find answers or contact our support team.':
         'Tìm câu trả lời hoặc liên hệ đội ngũ hỗ trợ.',
@@ -702,31 +738,44 @@ class AppTranslations extends Translations {
     'Send feedback': '发送反馈',
     'Share ideas or report issues': '分享想法或报告问题',
     'Feedback form will be available in the next release.': '反馈表单将在下一个版本推出。',
-    'Music playback unavailable': '无法播放音乐',
-    'Party music is currently available on Android only.': '目前仅支持在 Android 的 Party 房间播放音乐。',
-    'Share audio with the Party?': '与 Party 房间分享音频？',
-    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
-        'Vamper 将共享你的屏幕和设备音频，让所有人听到此文件。Party 参与者可能会看到共享屏幕上的内容。请仅播放你有权分享的音频。',
-    'Continue': '继续',
-    'The selected audio file could not be opened.': '无法打开所选音频文件。',
-    'The audio filename must be 1–160 characters.': '音频文件名长度必须为 1 到 160 个字符。',
-    'Choose an audio file smaller than 100 MB.': '请选择小于 100 MB 的音频文件。',
+    'The selected audio file could not be read.': '无法读取所选音频文件。',
+    'Choose an audio file up to 10 GB.': '请选择不超过 10 GB 的音频文件。',
+    'Cancel upload': '取消上传',
+    'The music upload response was incomplete.': '音乐上传响应不完整。',
+    'Unable to play Party music': '无法播放派对音乐',
+    'Unable to play Party video': '无法播放派对视频',
+    'The video platform could not play this link. Check that it is public and embeddable.': '视频平台无法播放此链接。请确认视频为公开内容且允许嵌入。',
+    'Unsupported video link': '不支持的视频链接',
+    'Paste a public YouTube video or canonical TikTok video link.': '请粘贴公开的 YouTube 视频链接或标准 TikTok 视频链接。',
+    'Play a video link': '播放视频链接',
+    'Paste a YouTube or TikTok video URL': '粘贴 YouTube 或 TikTok 视频网址',
+    'Video uses the official platform player. Each device may need a tap to start playback.': '视频通过平台官方播放器播放。每台设备可能都需要点按才能开始播放。',
+    'Add a music link': '添加音乐链接',
+    'Paste a Spotify, YouTube, or TikTok link': '粘贴 Spotify、YouTube 或 TikTok 链接',
+    'Paste a Spotify, YouTube, or TikTok link.': '粘贴 Spotify、YouTube 或 TikTok 链接。',
+    'Links use official provider players. Each device may need a tap to start playback.': '链接使用平台官方播放器。每台设备可能都需要点按才能开始播放。',
+    'Unsupported music link': '不支持的音乐链接',
+    'Unable to play linked media': '无法播放链接内容',
+    'Spotify could not load this link. Check that it is available and embeddable.': 'Spotify 无法加载此链接。请确认内容仍可用且允许嵌入。',
+    'Tap to hear Party music': '点击收听派对音乐',
+    'Unable to stop music': '无法停止音乐',
+    'Could not notify everyone in the Party that music stopped.': '无法通知派对中的所有人音乐已停止。',
     'Unable to play music': '无法播放音乐',
-    'Music playback failed': '音乐播放失败',
     'Unable to control music': '无法控制音乐',
-    'Start screen sharing before resuming the music.': '恢复播放前，请先开始屏幕共享。',
     'Music stopped locally': '已在本机停止音乐',
     'The Party could not be notified that playback stopped.': '无法通知 Party 房间音乐已停止。',
     'Music paused locally': '已在本机暂停音乐',
     'The Party could not be notified that playback paused.': '无法通知 Party 房间音乐已暂停。',
     'Now playing': '正在播放',
     'Music paused': '音乐已暂停',
+    'Continue': '继续',
     'Choosing…': '正在选择…',
     'Play Music': '播放音乐',
+    'Video link': '视频链接',
+    'Music link': '音乐链接',
     'Pause': '暂停',
     'Resume': '继续播放',
     'Stop Music': '停止音乐',
-    'Music sharing is currently Android only.': '目前仅支持在 Android 上分享音乐。',
     'How can we help?': '我们可以为你提供什么帮助？',
     'Find answers or contact our support team.': '查找答案或联系支持团队。',
     'Search help articles': '搜索帮助文章',
@@ -939,24 +988,41 @@ class AppTranslations extends Translations {
     'Share ideas or report issues': 'Partager une idée ou signaler un problème',
     'Feedback form will be available in the next release.':
         'Le formulaire de commentaires sera disponible dans la prochaine version.',
-    'Music playback unavailable': 'Lecture de musique indisponible',
-    'Party music is currently available on Android only.':
-        'La lecture de musique dans une Party est actuellement disponible uniquement sur Android.',
-    'Share audio with the Party?': 'Partager l’audio avec la Party ?',
-    'Vamper will share your screen and device audio so everyone can hear this file. Anything visible in the shared screen may be seen by Party participants. Only play audio you have permission to share.':
-        'Vamper partagera votre écran et l’audio de votre appareil afin que tout le monde entende ce fichier. Les participants de la Party peuvent voir le contenu de l’écran partagé. Ne diffusez que des fichiers audio que vous êtes autorisé à partager.',
-    'Continue': 'Continuer',
-    'The selected audio file could not be opened.':
-        'Impossible d’ouvrir le fichier audio sélectionné.',
-    'The audio filename must be 1–160 characters.':
-        'Le nom du fichier audio doit comporter entre 1 et 160 caractères.',
-    'Choose an audio file smaller than 100 MB.':
-        'Choisissez un fichier audio de moins de 100 Mo.',
+    'The selected audio file could not be read.':
+        'Impossible de lire le fichier audio sélectionné.',
+    'Choose an audio file up to 10 GB.':
+        'Choisissez un fichier audio de 10 Go maximum.',
+    'Cancel upload': 'Annuler le téléversement',
+    'The music upload response was incomplete.':
+        'La réponse de téléversement de la musique est incomplète.',
+    'Unable to play Party music': 'Impossible de lire la musique de la Party',
+    'Unable to play Party video': 'Impossible de lire la vidéo de la Party',
+    'The video platform could not play this link. Check that it is public and embeddable.':
+        'La plateforme vidéo ne peut pas lire ce lien. Vérifiez que la vidéo est publique et intégrable.',
+    'Unsupported video link': 'Lien vidéo non pris en charge',
+    'Paste a public YouTube video or canonical TikTok video link.':
+        'Collez un lien vidéo YouTube public ou un lien TikTok canonique.',
+    'Play a video link': 'Lire un lien vidéo',
+    'Paste a YouTube or TikTok video URL': 'Collez l’URL d’une vidéo YouTube ou TikTok',
+    'Video uses the official platform player. Each device may need a tap to start playback.':
+        'La vidéo utilise le lecteur officiel de la plateforme. Chaque appareil peut nécessiter un toucher pour démarrer la lecture.',
+    'Add a music link': 'Ajouter un lien musical',
+    'Paste a Spotify, YouTube, or TikTok link':
+        'Collez un lien Spotify, YouTube ou TikTok',
+    'Paste a Spotify, YouTube, or TikTok link.':
+        'Collez un lien Spotify, YouTube ou TikTok.',
+    'Links use official provider players. Each device may need a tap to start playback.':
+        'Les liens utilisent les lecteurs officiels. Chaque appareil peut nécessiter un toucher pour démarrer la lecture.',
+    'Unsupported music link': 'Lien musical non pris en charge',
+    'Unable to play linked media': 'Impossible de lire le contenu lié',
+    'Spotify could not load this link. Check that it is available and embeddable.':
+        'Spotify ne peut pas charger ce lien. Vérifiez que le contenu est disponible et intégrable.',
+    'Tap to hear Party music': 'Touchez pour écouter la musique de la Party',
+    'Unable to stop music': 'Impossible d’arrêter la musique',
+    'Could not notify everyone in the Party that music stopped.':
+        'Impossible d’informer tous les membres de la Party de l’arrêt de la musique.',
     'Unable to play music': 'Impossible de lire la musique',
-    'Music playback failed': 'Échec de la lecture audio',
     'Unable to control music': 'Impossible de contrôler la musique',
-    'Start screen sharing before resuming the music.':
-        'Commencez le partage d’écran avant de reprendre la musique.',
     'Music stopped locally': 'Lecture arrêtée sur cet appareil',
     'The Party could not be notified that playback stopped.':
         'Impossible d’informer la Party de l’arrêt de la lecture.',
@@ -965,13 +1031,14 @@ class AppTranslations extends Translations {
         'Impossible d’informer la Party de la mise en pause.',
     'Now playing': 'En cours de lecture',
     'Music paused': 'Musique en pause',
+    'Continue': 'Continuer',
     'Choosing…': 'Sélection…',
     'Play Music': 'Lire la musique',
+    'Video link': 'Lien vidéo',
+    'Music link': 'Lien musical',
     'Pause': 'Pause',
     'Resume': 'Reprendre',
     'Stop Music': 'Arrêter la musique',
-    'Music sharing is currently Android only.':
-        'Le partage de musique est actuellement disponible uniquement sur Android.',
     'How can we help?': 'Comment pouvons-nous vous aider ?',
     'Find answers or contact our support team.':
         'Trouvez des réponses ou contactez notre équipe d’assistance.',

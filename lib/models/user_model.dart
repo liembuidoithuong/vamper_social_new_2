@@ -8,6 +8,7 @@ class UserModel {
   final String? dateOfBirth;
   final String? bio;
   final String? profilePhoto;
+  final String? coverPhoto;
   final String? location;
   final String? latitude;
   final String? longitude;
@@ -20,6 +21,8 @@ class UserModel {
   final int? activePartyFrameId;
   final String? activeProfileFrameCode;
   final String? activePartyFrameCode;
+  final bool isPrivateProfile;
+  final bool canViewProfileDetails;
 
   UserModel({
     required this.id,
@@ -31,6 +34,7 @@ class UserModel {
     this.dateOfBirth,
     this.bio,
     this.profilePhoto,
+    this.coverPhoto,
     this.location,
     this.latitude,
     this.longitude,
@@ -43,6 +47,8 @@ class UserModel {
     this.activePartyFrameId,
     this.activeProfileFrameCode,
     this.activePartyFrameCode,
+    this.isPrivateProfile = false,
+    this.canViewProfileDetails = true,
   });
 
   int? get age {
@@ -71,6 +77,7 @@ class UserModel {
     String? dateOfBirth,
     String? bio,
     String? profilePhoto,
+    String? coverPhoto,
     String? location,
     String? latitude,
     String? longitude,
@@ -83,6 +90,8 @@ class UserModel {
     int? activePartyFrameId,
     String? activeProfileFrameCode,
     String? activePartyFrameCode,
+    bool? isPrivateProfile,
+    bool? canViewProfileDetails,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -94,6 +103,7 @@ class UserModel {
       dateOfBirth: dateOfBirth ?? this.dateOfBirth,
       bio: bio ?? this.bio,
       profilePhoto: profilePhoto ?? this.profilePhoto,
+      coverPhoto: coverPhoto ?? this.coverPhoto,
       location: location ?? this.location,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
@@ -107,6 +117,9 @@ class UserModel {
       activeProfileFrameCode:
           activeProfileFrameCode ?? this.activeProfileFrameCode,
       activePartyFrameCode: activePartyFrameCode ?? this.activePartyFrameCode,
+      isPrivateProfile: isPrivateProfile ?? this.isPrivateProfile,
+      canViewProfileDetails:
+          canViewProfileDetails ?? this.canViewProfileDetails,
     );
   }
 
@@ -121,6 +134,7 @@ class UserModel {
       dateOfBirth: json['date_of_birth'],
       bio: json['bio'],
       profilePhoto: json['profile_photo'],
+      coverPhoto: json['cover_photo']?.toString(),
       location: json['location'],
       latitude: json['latitude'],
       longitude: json['longitude'],
@@ -143,6 +157,16 @@ class UserModel {
           : null,
       activeProfileFrameCode: json['active_profile_frame_code']?.toString(),
       activePartyFrameCode: json['active_party_frame_code']?.toString(),
+      isPrivateProfile:
+          json['is_private_profile'] == true ||
+          json['is_private_profile'] == 1 ||
+          json['is_private_profile'] == '1' ||
+          json['is_private_profile'] == 'true',
+      canViewProfileDetails:
+          json['can_view_profile_details'] == null ||
+          json['can_view_profile_details'] == true ||
+          json['can_view_profile_details'] == 1 ||
+          json['can_view_profile_details'] == '1',
     );
   }
 
@@ -157,6 +181,7 @@ class UserModel {
       'date_of_birth': dateOfBirth,
       'bio': bio,
       'profile_photo': profilePhoto,
+      'cover_photo': coverPhoto,
       'location': location,
       'latitude': latitude,
       'longitude': longitude,
@@ -169,6 +194,8 @@ class UserModel {
       'active_party_frame_id': activePartyFrameId,
       'active_profile_frame_code': activeProfileFrameCode,
       'active_party_frame_code': activePartyFrameCode,
+      'is_private_profile': isPrivateProfile,
+      'can_view_profile_details': canViewProfileDetails,
     };
   }
 }

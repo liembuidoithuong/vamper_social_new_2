@@ -124,6 +124,7 @@ document.head.appendChild(script);
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <style>
     html, body, #player { width: 100%; height: 100%; margin: 0; background: #000; overflow: hidden; }
     iframe { width: 100%; height: 100%; border: 0; }

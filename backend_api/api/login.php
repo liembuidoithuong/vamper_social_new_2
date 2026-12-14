@@ -3,10 +3,12 @@ require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/TwoFactorAuth.php';
+require_once __DIR__ . '/libs/UserProfileMedia.php';
 
 $database = new Database();
 $db = $database->getConnection();
 enforceAppAvailability($db);
+ensureUserProfileMediaSchema($db);
 
 $db->exec("CREATE TABLE IF NOT EXISTS shop_items (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -43,7 +45,7 @@ try {
     $email = strtolower(trim((string)$data->email));
 
     // Query user
-    $query = "SELECT u.id, u.full_name, u.email, u.password, u.profile_photo, u.gender,
+    $query = "SELECT u.id, u.full_name, u.email, u.password, u.profile_photo, u.cover_photo, u.gender,
                      u.date_of_birth, u.bio, u.location, u.is_verified, u.coins, u.is_active,
                      u.created_at, u.active_profile_frame_id, u.active_party_frame_id,
                      profile_frame.image_url AS active_profile_frame_code,

@@ -297,10 +297,12 @@ class AuthService {
     required String imagePath,
     required String fileName,
     required List<int> imageBytes,
+    String photoType = 'profile',
   }) async {
     try {
       final formData = FormData.fromMap({
         'user_id': userId,
+        'photo_type': photoType,
         'photo': MultipartFile.fromBytes(imageBytes, filename: fileName),
       });
 

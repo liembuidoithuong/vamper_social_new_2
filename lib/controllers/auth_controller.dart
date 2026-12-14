@@ -616,15 +616,21 @@ class AuthController extends GetxController {
   }
 
   // Pick and Upload Photo
-  Future<bool> pickAndUploadPhoto() async {
+  Future<bool> pickAndUploadPhoto() =>
+      _pickAndUploadProfileImage(photoType: 'profile');
+
+  Future<bool> pickAndUploadCoverPhoto() =>
+      _pickAndUploadProfileImage(photoType: 'cover');
+
+  Future<bool> _pickAndUploadProfileImage({required String photoType}) async {
     if (currentUser.value == null) return false;
 
     try {
       final ImagePicker picker = ImagePicker();
       final XFile? image = await picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
+        maxWidth: photoType == 'cover' ? 1600 : 1024,
+        maxHeight: photoType == 'cover' ? 900 : 1024,
         imageQuality: 85,
       );
 
@@ -640,15 +646,22 @@ class AuthController extends GetxController {
         imagePath: image.path,
         fileName: image.name,
         imageBytes: bytes.toList(),
+        photoType: photoType,
       );
 
       if (response['success'] == true) {
-        // Update local user observable
-        currentUser.value = UserModel.fromJson(response['data']['user']);
+        final photoUrl = response['data']['photo_url']?.toString();
+        final current = currentUser.value!;
+        currentUser.value = photoType == 'cover'
+            ? current.copyWith(coverPhoto: photoUrl)
+            : current.copyWith(profilePhoto: photoUrl);
 
+        final message = photoType == 'cover'
+            ? 'Cover photo updated!'.tr
+            : 'Profile photo updated!'.tr;
         Get.snackbar(
           'Success',
-          'Profile photo updated!',
+          message,
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: AppColors.success,
           colorText: Colors.white,

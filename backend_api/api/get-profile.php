@@ -2,9 +2,13 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/ProfilePrivacy.php';
+require_once __DIR__ . '/libs/UserProfileMedia.php';
 
 $database = new Database();
 $db = $database->getConnection();
+ensureProfilePrivacySchema($db);
+ensureUserProfileMediaSchema($db);
 
 foreach (['active_profile_frame_id', 'active_party_frame_id'] as $column) {
     $columnStmt = $db->query("SHOW COLUMNS FROM users LIKE " . $db->quote($column));
@@ -82,63 +86,14 @@ if (!empty($viewer_id) && $viewer_id != $user_id) {
 }
 
 try {
-    $db->exec("CREATE TABLE IF NOT EXISTS user_settings (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT NOT NULL,
-        setting_key VARCHAR(100) NOT NULL,
-        setting_value JSON NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        UNIQUE KEY unique_user_setting (user_id, setting_key),
-        KEY idx_user_id (user_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $profileUserId = (int)$user_id;
+    $isPrivateProfile = isProfilePrivate($db, $profileUserId);
+    $canViewDetails = !$isPrivateProfile
+        || $viewer_id === $profileUserId
+        || ($viewer_id !== null && areUsersMutuallyFollowing($db, $viewer_id, $profileUserId));
 
-    $settingsStmt = $db->prepare("SELECT setting_key, setting_value FROM user_settings WHERE user_id = :user_id");
-    $settingsStmt->execute([':user_id' => $user_id]);
-    $settings = [];
-    while ($row = $settingsStmt->fetch(PDO::FETCH_ASSOC)) {
-        $settings[$row['setting_key']] = json_decode($row['setting_value'], true);
-    }
-
-    $isPrivateProfile = !empty($settings['settings_private_profile']) && (bool)$settings['settings_private_profile'];
-    $isSelfProfile = !empty($viewer_id) && (int)$viewer_id === (int)$user_id;
-    $isMutualFollower = false;
-    if ($isPrivateProfile && !$isSelfProfile && $viewer_id !== null) {
-        $mutualFollowStmt = $db->prepare(
-            'SELECT
-                EXISTS(
-                    SELECT 1 FROM follows
-                    WHERE follower_id = :viewer_following
-                      AND followed_id = :profile_user_one
-                )
-                AND EXISTS(
-                    SELECT 1 FROM follows
-                    WHERE follower_id = :profile_user_two
-                      AND followed_id = :viewer_following_back
-                )'
-        );
-        $mutualFollowStmt->execute([
-            ':viewer_following' => $viewer_id,
-            ':profile_user_one' => $user_id,
-            ':profile_user_two' => $user_id,
-            ':viewer_following_back' => $viewer_id,
-        ]);
-        $isMutualFollower = (bool)$mutualFollowStmt->fetchColumn();
-    }
-
-    if ($isPrivateProfile && !$isSelfProfile && !$isMutualFollower) {
-        http_response_code(403);
-        echo json_encode([
-            "success" => false,
-            "message" => "This profile is private.",
-            "private_profile" => true
-        ]);
-        exit;
-    }
-
-    // Fetch public user data
     $query = "SELECT u.id, u.full_name, u.profile_photo, u.gender, u.date_of_birth, u.bio,
-                     u.location, u.is_verified, u.coins, u.created_at,
+                     u.cover_photo, u.location, u.is_verified, u.coins, u.created_at,
                      u.active_profile_frame_id, u.active_party_frame_id,
                      profile_frame.image_url AS active_profile_frame_code,
                      party_frame.image_url AS active_party_frame_code,
@@ -159,8 +114,22 @@ try {
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($user) {
+        if (!$canViewDetails) {
+            $user = array_intersect_key($user, array_flip([
+                'id',
+                'full_name',
+                'profile_photo',
+                'cover_photo',
+                'is_verified',
+                'active_profile_frame_code',
+            ]));
+        }
         $user['is_private_profile'] = $isPrivateProfile;
-        $user['show_online_status'] = (isset($user['show_online_status']) ? (int)$user['show_online_status'] : 1) === 1;
+        $user['can_view_profile_details'] = $canViewDetails;
+        if ($canViewDetails) {
+            $user['show_online_status'] =
+                (isset($user['show_online_status']) ? (int)$user['show_online_status'] : 1) === 1;
+        }
 
         http_response_code(200);
         echo json_encode([

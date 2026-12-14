@@ -181,6 +181,83 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Cover photo'.tr,
+                    style: AppTextStyles.body2,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Obx(() {
+                  final coverUrl = _authController.getFullImageUrl(
+                    _authController.currentUser.value?.coverPhoto,
+                  );
+                  return GestureDetector(
+                    onTap: _authController.pickAndUploadCoverPhoto,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        height: 150,
+                        width: double.infinity,
+                        decoration: const BoxDecoration(
+                          gradient: AppColors.primaryGradient,
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (coverUrl != null)
+                              Image.network(
+                                coverUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.55),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 16,
+                              bottom: 14,
+                              child: Text(
+                                coverUrl == null
+                                    ? 'Add a cover photo'.tr
+                                    : 'Change cover photo'.tr,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Positioned(
+                              right: 12,
+                              bottom: 10,
+                              child: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: Colors.black45,
+                                child: Icon(
+                                  Icons.camera_alt_outlined,
+                                  color: Colors.white,
+                                  size: 19,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+                const SizedBox(height: 24),
                 Center(
                   child: Stack(
                     children: [

@@ -115,6 +115,12 @@ class AppTranslations extends Translations {
     'Blocked users': 'Blocked users',
     'Manage your block list': 'Manage your block list',
     'Private profile': 'Private profile',
+    'Cover photo': 'Cover photo',
+    'Add a cover photo': 'Add a cover photo',
+    'Change cover photo': 'Change cover photo',
+    'Cover photo updated!': 'Cover photo updated!',
+    'Only mutual followers can see profile details and posts.':
+        'Only mutual followers can see profile details and posts.',
     'Profile Unavailable': 'Profile Unavailable',
     'This profile is unavailable because one account has blocked the other.':
         'This profile is unavailable because one account has blocked the other.',
@@ -244,6 +250,7 @@ class AppTranslations extends Translations {
         'Links use official provider players. Each device may need a tap to start playback.',
     'Unsupported music link': 'Unsupported music link',
     'Unable to play linked media': 'Unable to play linked media',
+    'YouTube player error code: @code': 'YouTube player error code: @code',
     'Spotify could not load this link. Check that it is available and embeddable.':
         'Spotify could not load this link. Check that it is available and embeddable.',
     'Tap to hear Party music': 'Tap to hear Party music',
@@ -387,6 +394,12 @@ class AppTranslations extends Translations {
     'Blocked users': 'Người dùng đã chặn',
     'Manage your block list': 'Quản lý danh sách chặn',
     'Private profile': 'Hồ sơ riêng tư',
+    'Cover photo': 'Ảnh bìa',
+    'Add a cover photo': 'Thêm ảnh bìa',
+    'Change cover photo': 'Đổi ảnh bìa',
+    'Cover photo updated!': 'Đã cập nhật ảnh bìa!',
+    'Only mutual followers can see profile details and posts.':
+        'Chỉ những người theo dõi lẫn nhau mới xem được thông tin hồ sơ và bài đăng.',
     'Profile Unavailable': 'Không thể xem hồ sơ',
     'This profile is unavailable because one account has blocked the other.':
         'Không thể xem hồ sơ này vì một trong hai tài khoản đã chặn tài khoản còn lại.',
@@ -512,6 +525,7 @@ class AppTranslations extends Translations {
         'Liên kết dùng trình phát chính thức của nền tảng. Mỗi thiết bị có thể cần chạm để bắt đầu phát.',
     'Unsupported music link': 'Liên kết nhạc không được hỗ trợ',
     'Unable to play linked media': 'Không thể phát nội dung liên kết',
+    'YouTube player error code: @code': 'Mã lỗi trình phát YouTube: @code',
     'Spotify could not load this link. Check that it is available and embeddable.':
         'Spotify không thể tải liên kết này. Hãy kiểm tra nội dung còn khả dụng và cho phép nhúng.',
     'Tap to hear Party music': 'Chạm để nghe nhạc trong Party',
@@ -652,6 +666,12 @@ class AppTranslations extends Translations {
     'Blocked users': '已屏蔽用户',
     'Manage your block list': '管理屏蔽列表',
     'Private profile': '私密个人资料',
+    'Cover photo': '封面照片',
+    'Add a cover photo': '添加封面照片',
+    'Change cover photo': '更换封面照片',
+    'Cover photo updated!': '封面照片已更新！',
+    'Only mutual followers can see profile details and posts.':
+        '只有互相关注的用户才能查看个人资料详情和帖子。',
     'Profile Unavailable': '无法查看个人资料',
     'This profile is unavailable because one account has blocked the other.':
         '由于其中一个账户屏蔽了另一个账户，无法查看此个人资料。',
@@ -756,6 +776,7 @@ class AppTranslations extends Translations {
     'Links use official provider players. Each device may need a tap to start playback.': '链接使用平台官方播放器。每台设备可能都需要点按才能开始播放。',
     'Unsupported music link': '不支持的音乐链接',
     'Unable to play linked media': '无法播放链接内容',
+    'YouTube player error code: @code': 'YouTube 播放器错误代码：@code',
     'Spotify could not load this link. Check that it is available and embeddable.': 'Spotify 无法加载此链接。请确认内容仍可用且允许嵌入。',
     'Tap to hear Party music': '点击收听派对音乐',
     'Unable to stop music': '无法停止音乐',
@@ -890,6 +911,12 @@ class AppTranslations extends Translations {
     'Blocked users': 'Utilisateurs bloqués',
     'Manage your block list': 'Gérer votre liste de blocage',
     'Private profile': 'Profil privé',
+    'Cover photo': 'Photo de couverture',
+    'Add a cover photo': 'Ajouter une photo de couverture',
+    'Change cover photo': 'Changer la photo de couverture',
+    'Cover photo updated!': 'Photo de couverture mise à jour !',
+    'Only mutual followers can see profile details and posts.':
+        'Seules les personnes qui se suivent mutuellement peuvent voir les détails du profil et les publications.',
     'Profile Unavailable': 'Profil indisponible',
     'This profile is unavailable because one account has blocked the other.':
         'Ce profil est indisponible car l’un des comptes a bloqué l’autre.',
@@ -1015,6 +1042,7 @@ class AppTranslations extends Translations {
         'Les liens utilisent les lecteurs officiels. Chaque appareil peut nécessiter un toucher pour démarrer la lecture.',
     'Unsupported music link': 'Lien musical non pris en charge',
     'Unable to play linked media': 'Impossible de lire le contenu lié',
+    'YouTube player error code: @code': 'Code d’erreur du lecteur YouTube : @code',
     'Spotify could not load this link. Check that it is available and embeddable.':
         'Spotify ne peut pas charger ce lien. Vérifiez que le contenu est disponible et intégrable.',
     'Tap to hear Party music': 'Touchez pour écouter la musique de la Party',

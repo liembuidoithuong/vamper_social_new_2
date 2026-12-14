@@ -49,8 +49,12 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
       }
       _viewedUser.value = profile;
 
-      final posts = await _feedController.fetchUserPosts(widget.userId);
-      _userPosts.assignAll(posts);
+      if (profile.canViewProfileDetails) {
+        final posts = await _feedController.fetchUserPosts(widget.userId);
+        _userPosts.assignAll(posts);
+      } else {
+        _userPosts.clear();
+      }
 
       if (widget.userId != _authController.currentUser.value?.id) {
         _isFollowing.value = await _authController.isFollowing(widget.userId);
@@ -71,10 +75,13 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
     }
   }
 
-  void _handleFollowToggle() async {
+  Future<void> _handleFollowToggle() async {
     final success = await _authController.toggleFollow(widget.userId);
     if (success) {
       _isFollowing.value = !_isFollowing.value;
+      if (_viewedUser.value?.isPrivateProfile == true) {
+        await _loadProfileData();
+      }
     }
   }
 
@@ -224,6 +231,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (user.canViewProfileDetails) ...[
                   Stack(
                     children: [
                       GestureDetector(
@@ -447,6 +455,8 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                     ],
                   ),
                   const SizedBox(height: 120),
+                  ] else
+                    _buildPrivateProfileContent(user),
                 ],
               ),
             ),
@@ -538,6 +548,130 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
         ),
       );
     });
+  }
+
+  Widget _buildPrivateProfileContent(UserModel user) {
+    final coverUrl = _authController.getFullImageUrl(
+      user.coverPhoto ?? user.profilePhoto,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              height: 230,
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: AppColors.primaryGradient,
+              ),
+              child: coverUrl == null
+                  ? const Center(
+                      child: Icon(
+                        Icons.photo_outlined,
+                        color: Colors.white70,
+                        size: 48,
+                      ),
+                    )
+                  : Image.network(
+                      coverUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => const Center(
+                        child: Icon(
+                          Icons.photo_outlined,
+                          color: Colors.white70,
+                          size: 48,
+                        ),
+                      ),
+                    ),
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.12),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.22),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 20,
+              bottom: -42,
+              child: UserAvatarWithFrame(
+                photoUrl: user.profilePhoto,
+                frameCode: user.activeProfileFrameCode,
+                size: 88,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 54),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  user.fullName,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (user.isVerified)
+                const Icon(Icons.verified, color: AppColors.info, size: 22),
+            ],
+          ),
+        ),
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: AppColors.border.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            children: [
+              const Icon(
+                Icons.lock_outline,
+                color: AppColors.textSecondary,
+                size: 32,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Private profile'.tr,
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Only mutual followers can see profile details and posts.'.tr,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 120),
+      ],
+    );
   }
 
   Widget _buildEmptyPlaceholder(String msg) {

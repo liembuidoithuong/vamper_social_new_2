@@ -10,6 +10,8 @@ import '../models/party_video_link.dart';
 import 'party_video_player_controller.dart';
 import 'party_video_player_document.dart';
 
+const _youtubeAppOrigin = 'https://com.example.vamper';
+
 class PartyVideoPlayerView extends StatefulWidget {
   const PartyVideoPlayerView({
     required this.provider,
@@ -47,7 +49,9 @@ class _PartyVideoPlayerViewState extends State<PartyVideoPlayerView> {
   void initState() {
     super.initState();
     widget.controller.bind(_sendCommand);
-    final appOrigin = Uri.parse(ApiConstants.baseUrl).origin;
+    final appOrigin = widget.provider == PartyVideoProvider.youtube
+        ? _youtubeAppOrigin
+        : Uri.parse(ApiConstants.baseUrl).origin;
     _webViewController = WebViewController();
     _webViewReady = _configureWebView(
       buildPartyVideoPlayerDocument(

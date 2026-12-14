@@ -16,4 +16,20 @@ void main() {
     expect(document, contains("uri: '$spotifyUri'"));
     expect(document, contains("player.addListener('playback_started'"));
   });
+
+  test('YouTube document preserves the app referrer and player origin', () {
+    const appOrigin = 'https://com.example.vamper';
+    final document = buildPartyVideoPlayerDocument(
+      provider: PartyVideoProvider.youtube,
+      videoId: 'md85mxaYz8g',
+      appOrigin: appOrigin,
+      showControls: true,
+    );
+
+    expect(
+      document,
+      contains('<meta name="referrer" content="strict-origin-when-cross-origin">'),
+    );
+    expect(document, contains("origin: '$appOrigin'"));
+  });
 }

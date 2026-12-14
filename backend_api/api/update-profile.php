@@ -1,9 +1,11 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/UserProfileMedia.php';
 
 $database = new Database();
 $db = $database->getConnection();
+ensureUserProfileMediaSchema($db);
 
 // Get posted data
 $data = json_decode(file_get_contents("php://input"));
@@ -72,7 +74,7 @@ try {
 
     if ($stmt->execute($params)) {
         // Fetch updated user data including coordinates
-        $stmt_user = $db->prepare("SELECT id, full_name, email, phone, gender, date_of_birth, bio, profile_photo, location, latitude, longitude, is_verified, coins, created_at, updated_at FROM users WHERE id = :id LIMIT 1");
+        $stmt_user = $db->prepare("SELECT id, full_name, email, phone, gender, date_of_birth, bio, profile_photo, cover_photo, location, latitude, longitude, is_verified, coins, created_at, updated_at FROM users WHERE id = :id LIMIT 1");
         $stmt_user->bindParam(":id", $data->user_id);
         $stmt_user->execute();
         $user = $stmt_user->fetch(PDO::FETCH_ASSOC);

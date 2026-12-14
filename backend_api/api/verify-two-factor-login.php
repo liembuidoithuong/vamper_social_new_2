@@ -3,9 +3,11 @@ require_once __DIR__ . '/../config/cors.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/TwoFactorAuth.php';
+require_once __DIR__ . '/libs/UserProfileMedia.php';
 
 $database = new Database();
 $db = $database->getConnection();
+ensureUserProfileMediaSchema($db);
 $data = json_decode(file_get_contents('php://input'));
 $challenge = is_object($data) ? trim((string)($data->challenge_id ?? '')) : '';
 $code = is_object($data) ? trim((string)($data->code ?? '')) : '';
@@ -64,7 +66,7 @@ try {
 
     $userId = (int)$record['user_id'];
     $userStmt = $db->prepare(
-        'SELECT u.id, u.full_name, u.email, u.role, u.profile_photo, u.gender,
+        'SELECT u.id, u.full_name, u.email, u.role, u.profile_photo, u.cover_photo, u.gender,
                 u.date_of_birth, u.bio, u.location, u.is_verified, u.coins,
                 u.is_active, u.created_at, u.active_profile_frame_id,
                 u.active_party_frame_id,

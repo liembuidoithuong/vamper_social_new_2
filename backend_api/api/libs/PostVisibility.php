@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/ProfilePrivacy.php';
 
 function ensurePostVisibilitySchema(PDO $db): void
 {
@@ -15,6 +16,7 @@ function ensurePostVisibilitySchema(PDO $db): void
              NOT NULL DEFAULT 'public' AFTER status"
         );
     }
+    ensureProfilePrivacySchema($db);
     $schemaReady = true;
 }
 
@@ -37,7 +39,14 @@ function postVisibilityCondition(
     }
     if ($viewerId === null) {
         return [
-            "{$postAlias}.status = 1 AND {$postAlias}.visibility = 'public'",
+            "{$postAlias}.status = 1
+             AND {$postAlias}.visibility = 'public'
+             AND NOT EXISTS (
+                 SELECT 1 FROM user_settings private_profile
+                 WHERE private_profile.user_id = {$postAlias}.user_id
+                   AND private_profile.setting_key = 'settings_private_profile'
+                   AND COALESCE(JSON_UNQUOTE(private_profile.setting_value), 'false') IN ('true', '1')
+             )",
             [],
         ];
     }
@@ -45,10 +54,32 @@ function postVisibilityCondition(
     $ownerParam = ':' . $parameterPrefix . '_owner';
     $viewerOneWayParam = ':' . $parameterPrefix . '_viewer_one_way';
     $authorOneWayParam = ':' . $parameterPrefix . '_author_one_way';
+    $profileViewerParam = ':' . $parameterPrefix . '_profile_viewer';
+    $profileOwnerParam = ':' . $parameterPrefix . '_profile_owner';
     $predicate = "(
         {$postAlias}.user_id = {$ownerParam}
         OR (
             {$postAlias}.status = 1
+            AND (
+                NOT EXISTS (
+                    SELECT 1 FROM user_settings private_profile
+                    WHERE private_profile.user_id = {$postAlias}.user_id
+                      AND private_profile.setting_key = 'settings_private_profile'
+                      AND COALESCE(JSON_UNQUOTE(private_profile.setting_value), 'false') IN ('true', '1')
+                )
+                OR (
+                    EXISTS (
+                        SELECT 1 FROM follows private_viewer_follows_author
+                        WHERE private_viewer_follows_author.follower_id = {$profileViewerParam}
+                          AND private_viewer_follows_author.followed_id = {$postAlias}.user_id
+                    )
+                    AND EXISTS (
+                        SELECT 1 FROM follows private_author_follows_viewer
+                        WHERE private_author_follows_viewer.follower_id = {$postAlias}.user_id
+                          AND private_author_follows_viewer.followed_id = {$profileOwnerParam}
+                    )
+                )
+            )
             AND (
                 {$postAlias}.visibility = 'public'
                 OR (
@@ -74,6 +105,8 @@ function postVisibilityCondition(
             $ownerParam => $viewerId,
             $viewerOneWayParam => $viewerId,
             $authorOneWayParam => $viewerId,
+            $profileViewerParam => $viewerId,
+            $profileOwnerParam => $viewerId,
         ],
     ];
 }

@@ -3,9 +3,11 @@ require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/TwoFactorAuth.php';
+require_once __DIR__ . '/libs/UserProfileMedia.php';
 
 $database = new Database();
 $db = $database->getConnection();
+ensureUserProfileMediaSchema($db);
 
 $data = json_decode(file_get_contents("php://input"));
 
@@ -24,7 +26,7 @@ if (empty($email)) {
 
 try {
     // 1. Check if user already exists
-    $stmt = $db->prepare("SELECT id, full_name, email, role, gender, date_of_birth, profile_photo, coins, is_active, is_verified, created_at FROM users WHERE email = :email LIMIT 1");
+    $stmt = $db->prepare("SELECT id, full_name, email, role, gender, date_of_birth, profile_photo, cover_photo, coins, is_active, is_verified, created_at FROM users WHERE email = :email LIMIT 1");
     $stmt->bindParam(':email', $email);
     $stmt->execute();
 
@@ -105,7 +107,7 @@ try {
         linkUserToDevice($db, (int)$new_id, $deviceId);
         $db->commit();
 
-        $stmt_user = $db->prepare("SELECT id, full_name, email, role, gender, profile_photo, coins, is_active, is_verified, created_at FROM users WHERE id = :id LIMIT 1");
+        $stmt_user = $db->prepare("SELECT id, full_name, email, role, gender, profile_photo, cover_photo, coins, is_active, is_verified, created_at FROM users WHERE id = :id LIMIT 1");
         $stmt_user->execute([':id' => $new_id]);
         $newUser = $stmt_user->fetch(PDO::FETCH_ASSOC);
 

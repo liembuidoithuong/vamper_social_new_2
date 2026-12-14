@@ -1957,6 +1957,12 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
       final errorKey = '${provider.name}:$videoId:$errorCode';
       if (_lastPartyVideoErrorKey != errorKey) {
         _lastPartyVideoErrorKey = errorKey;
+        final errorDetails = provider == PartyVideoProvider.youtube &&
+                errorCode != null
+            ? '\n${'YouTube player error code: @code'.trParams({
+                'code': '$errorCode',
+              })}'
+            : '';
         Get.snackbar(
           provider == PartyVideoProvider.spotify
               ? 'Unable to play Party music'.tr
@@ -1965,7 +1971,8 @@ class _PartyRoomScreenState extends State<PartyRoomScreen> {
               ? 'Spotify could not load this link. Check that it is available and embeddable.'
                     .tr
               : 'The video platform could not play this link. Check that it is public and embeddable.'
-                    .tr,
+                    .tr +
+                  errorDetails,
           snackPosition: SnackPosition.BOTTOM,
         );
       }

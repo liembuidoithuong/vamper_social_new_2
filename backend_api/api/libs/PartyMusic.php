@@ -182,43 +182,6 @@ function partyMusicPruneExpiredAssets(PDO $db): int
         return 0;
     }
 
-    function partyMusicPruneExpiredUploads(PDO $db): int
-    {
-        $statement = $db->query(
-            "SELECT upload_id FROM party_music_uploads
-             WHERE expires_at < UTC_TIMESTAMP() LIMIT 100"
-        );
-        $expiredUploads = $statement->fetchAll(PDO::FETCH_COLUMN);
-        if ($expiredUploads === []) {
-            return 0;
-        }
-
-        $deleteChunks = $db->prepare(
-            'DELETE FROM party_music_upload_chunks WHERE upload_id = :upload_id'
-        );
-        $deleteUpload = $db->prepare(
-            'DELETE FROM party_music_uploads WHERE upload_id = :upload_id'
-        );
-        $directory = partyMusicStorageDirectory();
-        $deletedCount = 0;
-        foreach ($expiredUploads as $uploadId) {
-            if (!is_string($uploadId) || !preg_match('/^[a-f0-9]{32}$/', $uploadId)) {
-                error_log('Skipping Party music upload with an invalid ID.');
-                continue;
-            }
-            $path = $directory . '/' . $uploadId . '.uploading';
-            if (is_file($path) && !unlink($path)) {
-                error_log('Unable to remove expired Party music upload: ' . $uploadId);
-                continue;
-            }
-            $deleteChunks->execute([':upload_id' => $uploadId]);
-            $deleteUpload->execute([':upload_id' => $uploadId]);
-            $deletedCount += $deleteUpload->rowCount();
-        }
-
-        return $deletedCount;
-    }
-
     $delete = $db->prepare(
         'DELETE FROM party_music_assets WHERE asset_id = :asset_id'
     );
@@ -239,6 +202,43 @@ function partyMusicPruneExpiredAssets(PDO $db): int
         }
         $delete->execute([':asset_id' => $asset['asset_id']]);
         $deletedCount += $delete->rowCount();
+    }
+
+    return $deletedCount;
+}
+
+function partyMusicPruneExpiredUploads(PDO $db): int
+{
+    $statement = $db->query(
+        "SELECT upload_id FROM party_music_uploads
+         WHERE expires_at < UTC_TIMESTAMP() LIMIT 100"
+    );
+    $expiredUploads = $statement->fetchAll(PDO::FETCH_COLUMN);
+    if ($expiredUploads === []) {
+        return 0;
+    }
+
+    $deleteChunks = $db->prepare(
+        'DELETE FROM party_music_upload_chunks WHERE upload_id = :upload_id'
+    );
+    $deleteUpload = $db->prepare(
+        'DELETE FROM party_music_uploads WHERE upload_id = :upload_id'
+    );
+    $directory = partyMusicStorageDirectory();
+    $deletedCount = 0;
+    foreach ($expiredUploads as $uploadId) {
+        if (!is_string($uploadId) || !preg_match('/^[a-f0-9]{32}$/', $uploadId)) {
+            error_log('Skipping Party music upload with an invalid ID.');
+            continue;
+        }
+        $path = $directory . '/' . $uploadId . '.uploading';
+        if (is_file($path) && !unlink($path)) {
+            error_log('Unable to remove expired Party music upload: ' . $uploadId);
+            continue;
+        }
+        $deleteChunks->execute([':upload_id' => $uploadId]);
+        $deleteUpload->execute([':upload_id' => $uploadId]);
+        $deletedCount += $deleteUpload->rowCount();
     }
 
     return $deletedCount;

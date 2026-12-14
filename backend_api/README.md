@@ -128,7 +128,12 @@ Account warnings, lock/unlock notices, and comment moderation notices remain
 visible when ordinary in-app notifications are disabled. The privacy switches
 for profile visibility, search discovery, online status, and direct messages
 are saved to the authenticated user's settings and enforced by their API
-endpoints. Private profiles cannot be viewed by unauthenticated visitors.
+endpoints. Private profiles still expose the account name, profile photo,
+profile frame, and cover photo. Bio, personal details, photo galleries, and
+posts are limited to the owner and mutual followers. The profile and photo
+upload endpoints create the `users.cover_photo` column on older databases.
+The existing `upload-photo.php` endpoint accepts `photo_type=cover` for a
+JPG, PNG, or WebP cover image up to 5 MB.
 
 Authenticator-based two-factor authentication is available from Settings.
 Before users can enable it, generate and configure a dedicated key in the

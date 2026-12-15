@@ -903,107 +903,120 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F9),
-      appBar: Obx(() {
-        final theme = chatThemeForId(_chatController.activeChatThemeId.value);
-        return AppBar(
-        backgroundColor: theme.headerColor,
-        elevation: 1,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios, color: theme.headerTextColor),
-          onPressed: () => Get.back(),
-        ),
-        title: InkWell(
-          onTap: () {
-            Get.to(
-              () => ProfilePreviewScreen(userId: widget.conversation.partnerId),
-            );
-          },
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  gradient: photoUrl == null ? AppColors.primaryGradient : null,
-                  shape: BoxShape.circle,
-                ),
-                child: ClipOval(
-                  child: photoUrl != null
-                      ? Image.network(
-                          photoUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              Container(
-                                decoration: const BoxDecoration(
-                                  gradient: AppColors.primaryGradient,
-                                ),
-                                child: const Icon(
-                                  Icons.person,
-                                  size: 20,
-                                  color: Colors.white,
-                                ),
-                              ),
-                        )
-                      : const Icon(Icons.person, size: 20, color: Colors.white),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: Obx(() {
+          final theme = chatThemeForId(
+            _chatController.activeChatThemeId.value,
+          );
+          return AppBar(
+            backgroundColor: theme.headerColor,
+            elevation: 1,
+            leading: IconButton(
+              icon: Icon(Icons.arrow_back_ios, color: theme.headerTextColor),
+              onPressed: () => Get.back(),
+            ),
+            title: InkWell(
+              onTap: () {
+                Get.to(
+                  () => ProfilePreviewScreen(
+                    userId: widget.conversation.partnerId,
+                  ),
+                );
+              },
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      gradient: photoUrl == null
+                          ? AppColors.primaryGradient
+                          : null,
+                      shape: BoxShape.circle,
+                    ),
+                    child: ClipOval(
+                      child: photoUrl != null
+                          ? Image.network(
+                              photoUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  Container(
+                                    decoration: const BoxDecoration(
+                                      gradient: AppColors.primaryGradient,
+                                    ),
+                                    child: const Icon(
+                                      Icons.person,
+                                      size: 20,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                            )
+                          : const Icon(
+                              Icons.person,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Row(
+                          children: [
+                            Text(
+                              '${widget.conversation.partnerName}, ${widget.conversation.partnerAge}',
+                              style: TextStyle(
+                                color: theme.headerTextColor,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            if (widget.conversation.partnerVerified)
+                              const Icon(
+                                Icons.verified,
+                                color: Colors.blueAccent,
+                                size: 16,
+                              ),
+                          ],
+                        ),
                         Text(
-                          '${widget.conversation.partnerName}, ${widget.conversation.partnerAge}',
+                          'Tap to view profile',
                           style: TextStyle(
-                            color: theme.headerTextColor,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
+                            color: theme.secondaryTextColor,
+                            fontSize: 11,
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        if (widget.conversation.partnerVerified)
-                          const Icon(
-                            Icons.verified,
-                            color: Colors.blueAccent,
-                            size: 16,
-                          ),
                       ],
                     ),
-                    Text(
-                      'Tap to view profile',
-                      style: TextStyle(
-                        color: theme.secondaryTextColor,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Chat theme'.tr,
+                onPressed: _showChatThemePicker,
+                icon: Icon(Icons.palette_outlined, color: theme.accentColor),
+              ),
+              IconButton(
+                tooltip: 'Audio call',
+                onPressed: () => _startChatCall('audio'),
+                icon: Icon(Icons.call_rounded, color: theme.accentColor),
+              ),
+              IconButton(
+                tooltip: 'Video call',
+                onPressed: () => _startChatCall('video'),
+                icon: Icon(Icons.videocam_rounded, color: theme.accentColor),
+              ),
+              const SizedBox(width: 4),
             ],
-          ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Chat theme'.tr,
-            onPressed: _showChatThemePicker,
-            icon: Icon(Icons.palette_outlined, color: theme.accentColor),
-          ),
-          IconButton(
-            tooltip: 'Audio call',
-            onPressed: () => _startChatCall('audio'),
-            icon: Icon(Icons.call_rounded, color: theme.accentColor),
-          ),
-          IconButton(
-            tooltip: 'Video call',
-            onPressed: () => _startChatCall('video'),
-            icon: Icon(Icons.videocam_rounded, color: theme.accentColor),
-          ),
-          const SizedBox(width: 4),
-        ],
-      );
-      }),
+          );
+        }),
+      ),
       body: Obx(() {
         final theme = chatThemeForId(_chatController.activeChatThemeId.value);
         return ColoredBox(

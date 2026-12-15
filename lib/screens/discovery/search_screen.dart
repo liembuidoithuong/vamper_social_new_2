@@ -170,10 +170,14 @@ class _SearchScreenState extends State<SearchScreen>
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: const [
-          Icon(Icons.manage_search_rounded, size: 80, color: AppColors.border),
-          SizedBox(height: 16),
-          Text(
+        children: [
+          const Icon(
+            Icons.manage_search_rounded,
+            size: 80,
+            color: AppColors.border,
+          ),
+          const SizedBox(height: 16),
+          const Text(
             'Smart Search',
             style: TextStyle(
               fontSize: 18,
@@ -181,7 +185,7 @@ class _SearchScreenState extends State<SearchScreen>
               color: AppColors.textSecondary,
             ),
           ),
-          SizedBox(height: 8),
+          const SizedBox(height: 8),
           Text(
             'Search for people by name, email, or seven-digit ID.'.tr,
             style: TextStyle(fontSize: 13, color: AppColors.textLight),

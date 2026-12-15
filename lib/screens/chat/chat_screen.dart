@@ -474,6 +474,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   emoji,
                                   style: const TextStyle(fontSize: 26),
                                 ),
+                              ),
                             ),
                           );
                         }).toList(),
@@ -1342,6 +1343,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   color: AppColors.textLight,
                                   size: 36,
                                 ),
+                              ),
                             ),
                       ),
                     ),
@@ -1384,6 +1386,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   fontSize: 10,
                                 ),
                               ),
+                            ),
                           ),
                         ],
                       ),

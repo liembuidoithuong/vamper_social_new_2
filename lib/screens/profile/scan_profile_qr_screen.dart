@@ -14,7 +14,16 @@ class ScanProfileQrScreen extends StatefulWidget {
 }
 
 class _ScanProfileQrScreenState extends State<ScanProfileQrScreen> {
+  final MobileScannerController _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+  );
   bool _hasScanned = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _onDetect(BarcodeCapture capture) {
     if (_hasScanned) return;
@@ -42,7 +51,7 @@ class _ScanProfileQrScreenState extends State<ScanProfileQrScreen> {
               fit: StackFit.expand,
               children: [
                 MobileScanner(
-                  formats: const [BarcodeFormat.qrCode],
+                  controller: _controller,
                   onDetect: _onDetect,
                   errorBuilder: (context, _) => Center(
                     child: Padding(

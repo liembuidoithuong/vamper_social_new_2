@@ -377,6 +377,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _showChatThemePicker() {
     if (_chatController.isUpdatingChatTheme.value) return;
+    final selectedThemeId = _chatController.activeChatThemeId.value;
 
     Get.bottomSheet(
       SafeArea(
@@ -408,62 +409,55 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: Obx(
-                  () => ListView.separated(
-                    itemCount: chatThemeOptions.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final theme = chatThemeOptions[index];
-                      final selected =
-                          _chatController.activeChatThemeId.value == theme.id;
-                      return ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(
-                            color: selected
-                                ? theme.accentColor
-                                : Colors.grey.shade200,
-                            width: selected ? 2 : 1,
-                          ),
+                child: ListView.separated(
+                  itemCount: chatThemeOptions.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final theme = chatThemeOptions[index];
+                    final selected = selectedThemeId == theme.id;
+                    return ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: selected
+                              ? theme.accentColor
+                              : Colors.grey.shade200,
+                          width: selected ? 2 : 1,
                         ),
-                        leading: Container(
-                          width: 48,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: theme.backgroundColor,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Container(
-                              width: 24,
-                              height: 18,
-                              margin: const EdgeInsets.only(right: 5),
-                              decoration: BoxDecoration(
-                                color: theme.sentBubbleColor,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
+                      ),
+                      leading: Container(
+                        width: 48,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: theme.backgroundColor,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Container(
+                            width: 24,
+                            height: 18,
+                            margin: const EdgeInsets.only(right: 5),
+                            decoration: BoxDecoration(
+                              color: theme.sentBubbleColor,
+                              borderRadius: BorderRadius.circular(8),
                             ),
                           ),
                         ),
-                        title: Text(theme.label.tr),
-                        trailing: selected
-                            ? Icon(Icons.check_circle, color: theme.accentColor)
-                            : null,
-                        onTap: _chatController.isUpdatingChatTheme.value
-                            ? null
-                            : () {
-                                Get.back();
-                                unawaited(
-                                  _chatController.updateConversationTheme(
-                                    theme.id,
-                                  ),
-                                );
-                              },
-                      );
-                    },
-                  ),
+                      ),
+                      title: Text(theme.label.tr),
+                      trailing: selected
+                          ? Icon(Icons.check_circle, color: theme.accentColor)
+                          : null,
+                      onTap: () {
+                        Get.back();
+                        unawaited(
+                          _chatController.updateConversationTheme(theme.id),
+                        );
+                      },
+                    );
+                  },
                 ),
               ),
             ],

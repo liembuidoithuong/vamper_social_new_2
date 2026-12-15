@@ -2,6 +2,7 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -110,7 +111,8 @@ try {
 
     // Bước 4: Get updated user data
     try {
-        $stmt_final = $db->prepare("SELECT id, full_name, email, profile_photo, is_verified, created_at FROM users WHERE email = :email LIMIT 1");
+        ensurePublicUserIdentitySchema($db);
+        $stmt_final = $db->prepare("SELECT id, public_user_id, full_name, email, profile_photo, is_verified, created_at FROM users WHERE email = :email LIMIT 1");
     } catch (PDOException $e_sel) {
         $stmt_final = $db->prepare("SELECT * FROM users WHERE email = :email LIMIT 1");
     }
@@ -140,11 +142,12 @@ try {
         "success" => false,
         "message" => $e->getMessage()
     ]);
-} catch (PDOException $e) {
+} catch (Throwable $e) {
+    error_log('Email verification failed: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         "success" => false,
-        "message" => "Database error: " . $e->getMessage()
+        "message" => "Unable to verify your email. Please try again."
     ]);
 }
 ?>

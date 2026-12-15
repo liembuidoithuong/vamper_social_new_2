@@ -7,6 +7,7 @@ require_once __DIR__ . '/api/libs/DeviceSecurity.php';
 require_once __DIR__ . '/api/libs/AiModeration.php';
 require_once __DIR__ . '/api/libs/ContentFilters.php';
 require_once __DIR__ . '/api/libs/LiveKit.php';
+require_once __DIR__ . '/api/libs/ProfileExtras.php';
 
 function adminQueryString(string $key, string $default = ''): string
 {
@@ -1359,6 +1360,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $hashedPass = password_hash($pass, PASSWORD_DEFAULT);
             try {
+                ensurePublicUserIdentitySchema($db);
                 $db->beginTransaction();
                 $stmt = $db->prepare("INSERT INTO users (full_name, email, password, role, gender, coins, is_active, created_at) VALUES (:name, :email, :pass, :role, :gender, :coins, 1, NOW())");
                 $stmt->execute([
@@ -1370,6 +1372,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':coins' => $coins
                 ]);
                 $newUserId = (int)$db->lastInsertId();
+                assignPublicUserId($db, $newUserId);
                 if ($role === 'admin') {
                     $db->prepare("INSERT INTO admin_accounts (user_id, admin_role) VALUES (:id, 'support')")
                         ->execute([':id' => $newUserId]);
@@ -1383,7 +1386,7 @@ if ($isAdminLoggedIn && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 writeAdminAudit($db, (int)$_SESSION['admin_id'], 'user_created', 'user', $newUserId);
                 $db->commit();
                 $success = "Đã thêm người dùng mới thành công!";
-            } catch (PDOException $e) {
+            } catch (Throwable $e) {
                 if ($db->inTransaction()) $db->rollBack();
                 error_log('Admin user creation failed: ' . $e->getMessage());
                 $error = "Không thể tạo tài khoản. Hãy kiểm tra email và dữ liệu nhập.";

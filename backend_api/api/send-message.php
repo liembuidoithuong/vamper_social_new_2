@@ -7,12 +7,14 @@ $database = new Database();
 $db = $database->getConnection();
 $authenticatedUserId = authenticateApiUser($db);
 
-$is_multipart = isset($_FILES['image']) || isset($_FILES['video']) || isset($_FILES['media']);
+$is_multipart = isset($_FILES['image']) || isset($_FILES['video'])
+    || isset($_FILES['gif']) || isset($_FILES['media']);
 $sender_id = $is_multipart ? ($_POST['sender_id'] ?? null) : null;
 $receiver_id = $is_multipart ? ($_POST['receiver_id'] ?? null) : null;
 $content = $is_multipart ? ($_POST['content'] ?? '') : null;
 $conversation_id = $is_multipart ? ($_POST['conversation_id'] ?? null) : null;
 $reply_to = $is_multipart ? ($_POST['reply_to'] ?? null) : null;
+$requested_message_type = 'text';
 
 if (!$is_multipart) {
     $data = json_decode(file_get_contents("php://input"));
@@ -21,6 +23,9 @@ if (!$is_multipart) {
     $content = $data->content ?? '';
     $conversation_id = $data->conversation_id ?? null;
     $reply_to = $data->reply_to ?? null;
+    $requested_message_type = is_string($data->message_type ?? null)
+        ? $data->message_type
+        : 'text';
 }
 
 if (empty($sender_id) || empty($receiver_id)) {
@@ -32,6 +37,43 @@ if (empty($sender_id) || empty($receiver_id)) {
 if ((int)$sender_id !== $authenticatedUserId) {
     http_response_code(403);
     echo json_encode(["success" => false, "message" => "Sender does not match the authenticated user."]);
+    exit();
+}
+
+$stickerIds = [
+    'love_heart',
+    'heart_eyes',
+    'hug',
+    'kiss',
+    'rose',
+    'celebration',
+    'sparkle',
+    'unicorn',
+    'crown',
+    'fire',
+    'teddy_bear',
+    'laugh',
+    'wow',
+    'thumbs_up',
+    'please',
+    'cool',
+    'sleepy',
+    'cat_love',
+];
+if (
+    $requested_message_type !== 'text'
+    && $requested_message_type !== 'sticker'
+) {
+    http_response_code(400);
+    echo json_encode(["success" => false, "message" => "Unsupported message type."]);
+    exit();
+}
+if (
+    $requested_message_type === 'sticker'
+    && (!is_string($content) || !in_array($content, $stickerIds, true))
+) {
+    http_response_code(400);
+    echo json_encode(["success" => false, "message" => "Choose a valid Vamper sticker."]);
     exit();
 }
 
@@ -98,35 +140,61 @@ try {
         exit();
     }
 
-    $message_type = 'text';
+    $message_type = $requested_message_type;
     $media_url = null;
 
     // 2. Handle Media Upload (Image or Video)
-    $uploaded_file = $_FILES['image'] ?? ($_FILES['video'] ?? ($_FILES['media'] ?? null));
-    if ($is_multipart && $uploaded_file && $uploaded_file['error'] === UPLOAD_ERR_OK) {
-        $is_video = isset($_FILES['video']) || (isset($_FILES['media']) && strpos($uploaded_file['type'], 'video') !== false);
-        $max_size = $is_video ? (15 * 1024 * 1024) : (5 * 1024 * 1024); // 15MB for video, 5MB for image
-
-        if ($uploaded_file['size'] > $max_size) {
+    $uploaded_file = $_FILES['gif'] ?? ($_FILES['image'] ?? ($_FILES['video'] ?? ($_FILES['media'] ?? null)));
+    $is_gif = isset($_FILES['gif']);
+    if ($is_multipart && $uploaded_file) {
+        if ($uploaded_file['error'] !== UPLOAD_ERR_OK) {
             http_response_code(400);
-            echo json_encode(["success" => false, "message" => $is_video ? "Video too large. Max size is 15MB." : "Image too large. Max size is 5MB."]);
+            echo json_encode(["success" => false, "message" => "The media upload did not complete."]);
             exit();
         }
 
-        $upload_dir = $is_video ? '../uploads/videos/' : '../uploads/messages/';
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
+        $is_video = isset($_FILES['video']) || (isset($_FILES['media']) && strpos($uploaded_file['type'], 'video') !== false);
+        $max_size = $is_video ? (15 * 1024 * 1024) : ($is_gif ? (10 * 1024 * 1024) : (5 * 1024 * 1024));
 
-        $ext = pathinfo($uploaded_file['name'], PATHINFO_EXTENSION);
+        if ($uploaded_file['size'] > $max_size) {
+            http_response_code(400);
+            $sizeMessage = $is_video
+                ? "Video too large. Max size is 15MB."
+                : ($is_gif ? "GIF too large. Max size is 10MB." : "Image too large. Max size is 5MB.");
+            echo json_encode(["success" => false, "message" => $sizeMessage]);
+            exit();
+        }
+
+        $extension = strtolower(pathinfo($uploaded_file['name'], PATHINFO_EXTENSION));
+        if ($is_gif) {
+            $signature = file_get_contents($uploaded_file['tmp_name'], false, null, 0, 6);
+            if (
+                $extension !== 'gif'
+                || !in_array($signature, ['GIF87a', 'GIF89a'], true)
+            ) {
+                http_response_code(400);
+                echo json_encode(["success" => false, "message" => "The selected file is not a valid GIF."]);
+                exit();
+            }
+        }
+
+        $upload_dir = $is_video ? '../uploads/videos/' : '../uploads/messages/';
+        if (!is_dir($upload_dir) && !mkdir($upload_dir, 0777, true) && !is_dir($upload_dir)) {
+            throw new RuntimeException('Unable to prepare the message upload directory.');
+        }
+
         $prefix = $is_video ? 'vid_' : 'msg_';
-        $filename = $prefix . $sender_id . '_' . uniqid() . '.' . $ext;
+        $filename = $prefix . $sender_id . '_' . uniqid() . '.' . $extension;
         $target_path = $upload_dir . $filename;
 
         if (move_uploaded_file($uploaded_file['tmp_name'], $target_path)) {
-            $message_type = $is_video ? 'video' : 'image';
+            $message_type = $is_video ? 'video' : ($is_gif ? 'gif' : 'image');
             $media_url = ($is_video ? 'uploads/videos/' : 'uploads/messages/') . $filename;
             if (empty($content)) {
-                $content = $is_video ? '🎬 [Video]' : '📷 [Photo]';
+                $content = $is_video ? '🎬 [Video]' : ($is_gif ? '🎞️ [GIF]' : '📷 [Photo]');
             }
+        } elseif ($is_gif) {
+            throw new RuntimeException('Unable to save the uploaded GIF.');
         }
     }
 
@@ -183,7 +251,13 @@ try {
     } catch (Exception $e) {}
 
     // 4. Update Conversation's last_message and updated_at
-    $last_snippet = $message_type === 'image' ? '📷 [Photo]' : ($message_type === 'video' ? '🎬 [Video]' : $content);
+    $last_snippet = match ($message_type) {
+        'image' => '📷 [Photo]',
+        'video' => '🎬 [Video]',
+        'gif' => '🎞️ [GIF]',
+        'sticker' => '✨ Sticker',
+        default => $content,
+    };
     $updConv = $db->prepare("UPDATE conversations SET last_message = :snippet, updated_at = NOW() WHERE id = :cid");
     $updConv->execute([':snippet' => $last_snippet, ':cid' => $conversation_id]);
 

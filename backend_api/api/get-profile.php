@@ -4,11 +4,21 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/ProfilePrivacy.php';
 require_once __DIR__ . '/libs/UserProfileMedia.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
-ensureProfilePrivacySchema($db);
-ensureUserProfileMediaSchema($db);
+try {
+    ensureProfilePrivacySchema($db);
+    ensureUserProfileMediaSchema($db);
+    ensurePublicUserIdentitySchema($db);
+    ensureUserProfileDetailsSchema($db);
+} catch (Throwable $error) {
+    error_log('Unable to prepare profile data: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => "Unable to load profile."]);
+    exit;
+}
 
 foreach (['active_profile_frame_id', 'active_party_frame_id'] as $column) {
     $columnStmt = $db->query("SHOW COLUMNS FROM users LIKE " . $db->quote($column));
@@ -18,7 +28,7 @@ foreach (['active_profile_frame_id', 'active_party_frame_id'] as $column) {
 }
 
 // Resolve the viewer from the bearer token; client-supplied IDs are not trusted.
-$user_id = isset($_GET['user_id']) ? $_GET['user_id'] : null;
+$requestedUserId = isset($_GET['user_id']) ? trim((string)$_GET['user_id']) : '';
 $viewer_id = null;
 $bearerToken = readBearerToken();
 if ($bearerToken !== null) {
@@ -51,14 +61,28 @@ if ($bearerToken !== null) {
     }
 }
 
-if (empty($user_id)) {
+if ($requestedUserId === '') {
     http_response_code(400);
     echo json_encode(["success" => false, "message" => "User ID is required."]);
     exit;
 }
 
+try {
+    $profileUserId = resolveProfileUserId($db, $requestedUserId);
+} catch (Throwable $error) {
+    error_log('Unable to resolve profile ID: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => "Unable to load profile."]);
+    exit;
+}
+if ($profileUserId === null) {
+    http_response_code(400);
+    echo json_encode(["success" => false, "message" => "A valid user ID is required."]);
+    exit;
+}
+
 // Check hard block between viewer and target user
-if (!empty($viewer_id) && $viewer_id != $user_id) {
+if ($viewer_id !== null && $viewer_id !== $profileUserId) {
     try {
         $db->exec("CREATE TABLE IF NOT EXISTS blocked_users (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -71,7 +95,7 @@ if (!empty($viewer_id) && $viewer_id != $user_id) {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
         $bStmt = $db->prepare("SELECT id FROM blocked_users WHERE (blocker_id = :v AND blocked_id = :u) OR (blocker_id = :u AND blocked_id = :v) LIMIT 1");
-        $bStmt->execute([':v' => $viewer_id, ':u' => $user_id]);
+        $bStmt->execute([':v' => $viewer_id, ':u' => $profileUserId]);
         if ($bStmt->rowCount() > 0) {
             http_response_code(403);
             echo json_encode(["success" => false, "is_blocked" => true, "message" => "This profile is unavailable due to user blocking."]);
@@ -86,13 +110,12 @@ if (!empty($viewer_id) && $viewer_id != $user_id) {
 }
 
 try {
-    $profileUserId = (int)$user_id;
     $isPrivateProfile = isProfilePrivate($db, $profileUserId);
     $canViewDetails = !$isPrivateProfile
         || $viewer_id === $profileUserId
         || ($viewer_id !== null && areUsersMutuallyFollowing($db, $viewer_id, $profileUserId));
 
-    $query = "SELECT u.id, u.full_name, u.profile_photo, u.gender, u.date_of_birth, u.bio,
+    $query = "SELECT u.id, u.public_user_id, u.full_name, u.profile_photo, u.gender, u.date_of_birth, u.bio,
                      u.cover_photo, u.location, u.is_verified, u.coins, u.created_at,
                      u.active_profile_frame_id, u.active_party_frame_id,
                      profile_frame.image_url AS active_profile_frame_code,
@@ -108,21 +131,36 @@ try {
               WHERE u.id = :id LIMIT 1";
 
     $stmt = $db->prepare($query);
-    $stmt->bindParam(":id", $user_id);
+    $stmt->bindParam(":id", $profileUserId, PDO::PARAM_INT);
     $stmt->execute();
 
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($user) {
+        $details = getUserProfileDetails($db, $profileUserId);
+        $user = array_merge($user, $details);
         if (!$canViewDetails) {
             $user = array_intersect_key($user, array_flip([
                 'id',
+                'public_user_id',
                 'full_name',
                 'profile_photo',
                 'cover_photo',
                 'is_verified',
                 'active_profile_frame_code',
             ]));
+        } elseif ($viewer_id !== $profileUserId) {
+            foreach ([
+                'education' => 'show_education',
+                'height_cm' => 'show_height',
+                'marital_status' => 'show_marital_status',
+                'interests' => 'show_interests',
+            ] as $field => $visibilityField) {
+                if ((int)$user[$visibilityField] !== 1) {
+                    unset($user[$field]);
+                }
+                unset($user[$visibilityField]);
+            }
         }
         $user['is_private_profile'] = $isPrivateProfile;
         $user['can_view_profile_details'] = $canViewDetails;
@@ -144,5 +182,9 @@ try {
 } catch (PDOException $e) {
     http_response_code(500);
     echo json_encode(["success" => false, "message" => "Database error: " . $e->getMessage()]);
+} catch (Throwable $error) {
+    error_log('Profile lookup failed: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => "Unable to load profile."]);
 }
 ?>

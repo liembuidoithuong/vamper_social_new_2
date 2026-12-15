@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/AiModeration.php';
 require_once __DIR__ . '/libs/PostVisibility.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -25,6 +26,7 @@ if (empty($query_str)) {
 }
 
 try {
+    ensurePublicUserIdentitySchema($db);
     ensureAiModerationSchema($db);
     ensurePostVisibilitySchema($db);
     $like_term = "%$query_str%";
@@ -33,14 +35,18 @@ try {
 
     // 1. Search Users (by full_name or email)
     if ($type === 'all' || $type === 'users') {
-        $user_sql = "SELECT u.id, u.full_name, u.email, u.profile_photo, u.gender, u.location,
+        $accountIdSearch = preg_match('/^\d{7}$/', $query_str) === 1;
+        $userCondition = $accountIdSearch
+            ? 'u.public_user_id = :account_id'
+            : '(u.full_name LIKE :term OR u.email LIKE :term)';
+        $user_sql = "SELECT u.id, u.public_user_id, u.full_name, u.email, u.profile_photo, u.gender, u.location,
                             u.is_verified, frame.image_url AS active_profile_frame_code
                     FROM users u
                     LEFT JOIN shop_items frame
                       ON frame.id = u.active_profile_frame_id AND frame.type = 'profile_frame'
                     LEFT JOIN user_settings us
                       ON us.user_id = u.id AND us.setting_key = 'settings_show_in_search'
-                    WHERE (u.full_name LIKE :term OR u.email LIKE :term)
+                    WHERE {$userCondition}
                     AND u.is_active = 1
                     AND (
                         :current_user_id IS NOT NULL AND u.id = :current_user_id
@@ -48,7 +54,11 @@ try {
                     )
                     LIMIT 20";
         $stmt_u = $db->prepare($user_sql);
-        $stmt_u->bindValue(':term', $like_term);
+        if ($accountIdSearch) {
+            $stmt_u->bindValue(':account_id', $query_str);
+        } else {
+            $stmt_u->bindValue(':term', $like_term);
+        }
         $stmt_u->bindValue(':current_user_id', $current_user_id, PDO::PARAM_INT);
         $stmt_u->execute();
         $matching_users = $stmt_u->fetchAll(PDO::FETCH_ASSOC);
@@ -144,5 +154,9 @@ try {
 } catch (PDOException $e) {
     http_response_code(500);
     echo json_encode(["success" => false, "message" => "Database error: " . $e->getMessage()]);
+} catch (Throwable $error) {
+    error_log('Global search failed: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => "Unable to complete search."]);
 }
 ?>

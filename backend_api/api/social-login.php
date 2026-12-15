@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/TwoFactorAuth.php';
 require_once __DIR__ . '/libs/UserProfileMedia.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -23,10 +24,10 @@ if (empty($email)) {
     echo json_encode(["success" => false, "message" => "Email is required for social sign-in."]);
     exit();
 }
-
 try {
+    ensurePublicUserIdentitySchema($db);
     // 1. Check if user already exists
-    $stmt = $db->prepare("SELECT id, full_name, email, role, gender, date_of_birth, profile_photo, cover_photo, coins, is_active, is_verified, created_at FROM users WHERE email = :email LIMIT 1");
+    $stmt = $db->prepare("SELECT id, public_user_id, full_name, email, role, gender, date_of_birth, profile_photo, cover_photo, coins, is_active, is_verified, created_at FROM users WHERE email = :email LIMIT 1");
     $stmt->bindParam(':email', $email);
     $stmt->execute();
 
@@ -104,10 +105,11 @@ try {
         ]);
 
         $new_id = $db->lastInsertId();
+        assignPublicUserId($db, (int)$new_id);
         linkUserToDevice($db, (int)$new_id, $deviceId);
         $db->commit();
 
-        $stmt_user = $db->prepare("SELECT id, full_name, email, role, gender, profile_photo, cover_photo, coins, is_active, is_verified, created_at FROM users WHERE id = :id LIMIT 1");
+        $stmt_user = $db->prepare("SELECT id, public_user_id, full_name, email, role, gender, profile_photo, cover_photo, coins, is_active, is_verified, created_at FROM users WHERE id = :id LIMIT 1");
         $stmt_user->execute([':id' => $new_id]);
         $newUser = $stmt_user->fetch(PDO::FETCH_ASSOC);
 
@@ -128,11 +130,12 @@ try {
 } catch (DomainException $e) {
     http_response_code(403);
     echo json_encode(["success" => false, "message" => $e->getMessage()]);
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     if ($db->inTransaction()) {
         $db->rollBack();
     }
+    error_log('Social login failed: ' . $e->getMessage());
     http_response_code(500);
-    echo json_encode(["success" => false, "message" => "Database error: " . $e->getMessage()]);
+    echo json_encode(["success" => false, "message" => "Unable to complete social sign-in."]);
 }
 ?>

@@ -216,6 +216,15 @@ class AuthService {
     String? location,
     double? latitude,
     double? longitude,
+    String? education,
+    int? heightCm,
+    String? maritalStatus,
+    String? interests,
+    bool showEducation = false,
+    bool showHeight = false,
+    bool showMaritalStatus = false,
+    bool showInterests = false,
+    bool updateProfileDetails = false,
   }) async {
     try {
       final response = await _apiService.post(
@@ -230,6 +239,16 @@ class AuthService {
           'location': location,
           'latitude': latitude,
           'longitude': longitude,
+          if (updateProfileDetails) ...{
+            'education': education,
+            'height_cm': heightCm,
+            'marital_status': maritalStatus,
+            'interests': interests,
+            'show_education': showEducation,
+            'show_height': showHeight,
+            'show_marital_status': showMaritalStatus,
+            'show_interests': showInterests,
+          },
         },
       );
 

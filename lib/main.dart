@@ -7,6 +7,7 @@ import 'controllers/auth_controller.dart';
 import 'controllers/app_open_ads_controller.dart';
 import 'controllers/server_availability_controller.dart';
 import 'l10n/app_localization.dart';
+import 'services/profile_link_service.dart';
 
 void main() async {
   print('🚀 App is starting...');
@@ -27,6 +28,11 @@ void main() async {
     print('✅ ServerAvailabilityController Injected');
     Get.put(AuthController());
     print('✅ AuthController Injected');
+    final profileLinkService = Get.put(
+      ProfileLinkService(),
+      permanent: true,
+    );
+    profileLinkService.initialize();
     Get.put(AppOpenAdsController(), permanent: true);
     print('✅ AppOpenAdsController Injected');
   } catch (e) {

@@ -9,6 +9,7 @@ import '../../widgets/custom_text_field.dart';
 import '../../widgets/gradient_button.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../controllers/auth_controller.dart';
+import '../../models/user_model.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -18,6 +19,15 @@ class EditProfileScreen extends StatefulWidget {
 }
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
+  static const _maritalStatusLabels = {
+    'single': 'Single',
+    'in_relationship': 'In a relationship',
+    'married': 'Married',
+    'divorced': 'Divorced',
+    'widowed': 'Widowed',
+    'other': 'Other',
+  };
+
   final _formKey = GlobalKey<FormState>();
   final AuthController _authController = Get.find<AuthController>();
 
@@ -25,13 +35,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _phoneController;
   late TextEditingController _bioController;
   late TextEditingController _locationController;
+  late TextEditingController _educationController;
+  late TextEditingController _heightController;
+  late TextEditingController _interestsController;
   
   double? _latitude;
   double? _longitude;
   bool _isDetectingLocation = false;
   
   String? _selectedGender;
+  String? _selectedMaritalStatus;
   DateTime? _selectedDate;
+  bool _showEducation = false;
+  bool _showHeight = false;
+  bool _showMaritalStatus = false;
+  bool _showInterests = false;
+  bool _isLoadingProfileDetails = true;
+  bool _profileDetailsLoaded = false;
 
   @override
   void initState() {
@@ -41,6 +61,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _phoneController = TextEditingController(text: user?.phone);
     _bioController = TextEditingController(text: user?.bio);
     _locationController = TextEditingController(text: user?.location);
+    _educationController = TextEditingController();
+    _heightController = TextEditingController();
+    _interestsController = TextEditingController();
     _latitude = double.tryParse(user?.latitude ?? '');
     _longitude = double.tryParse(user?.longitude ?? '');
     _selectedGender = user?.gender;
@@ -50,6 +73,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         _selectedDate = DateTime.parse(user!.dateOfBirth!);
       } catch (_) {}
     }
+    _loadProfileDetails();
   }
 
   @override
@@ -58,7 +82,41 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _phoneController.dispose();
     _bioController.dispose();
     _locationController.dispose();
+    _educationController.dispose();
+    _heightController.dispose();
+    _interestsController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadProfileDetails() async {
+    final userId = _authController.currentUser.value?.id;
+    if (userId == null) {
+      _isLoadingProfileDetails = false;
+      return;
+    }
+
+    setState(() => _isLoadingProfileDetails = true);
+    UserModel? profile;
+    try {
+      profile = await _authController.fetchUserProfile(userId);
+    } catch (error) {
+      debugPrint('Could not load profile details: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _isLoadingProfileDetails = false;
+      _profileDetailsLoaded = profile != null;
+      if (profile != null) {
+        _educationController.text = profile.education ?? '';
+        _heightController.text = profile.heightCm?.toString() ?? '';
+        _interestsController.text = profile.interests ?? '';
+        _selectedMaritalStatus = profile.maritalStatus;
+        _showEducation = profile.showEducation;
+        _showHeight = profile.showHeight;
+        _showMaritalStatus = profile.showMaritalStatus;
+        _showInterests = profile.showInterests;
+      }
+    });
   }
 
   Future<void> _selectDate(BuildContext context) async {
@@ -101,12 +159,167 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             : null,
         latitude: _latitude,
         longitude: _longitude,
+        education: _educationController.text.trim().isEmpty
+            ? null
+            : _educationController.text.trim(),
+        heightCm: int.tryParse(_heightController.text.trim()),
+        maritalStatus: _selectedMaritalStatus,
+        interests: _interestsController.text.trim().isEmpty
+            ? null
+            : _interestsController.text.trim(),
+        showEducation: _showEducation,
+        showHeight: _showHeight,
+        showMaritalStatus: _showMaritalStatus,
+        showInterests: _showInterests,
+        updateProfileDetails: _profileDetailsLoaded,
       );
 
       if (success) {
         Get.back();
       }
     }
+  }
+
+  Widget _buildProfileDetailsEditor() {
+    if (_isLoadingProfileDetails) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 20),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (!_profileDetailsLoaded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Could not load profile details. Retry before editing them.'.tr,
+            style: const TextStyle(color: AppColors.error),
+          ),
+          TextButton.icon(
+            onPressed: _loadProfileDetails,
+            icon: const Icon(Icons.refresh),
+            label: Text('Try again'.tr),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Each detail is optional. Public-profile visitors only see fields you enable; private-profile settings still apply.'
+              .tr,
+          style: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 13,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 12),
+        CustomTextField(
+          label: 'Education'.tr,
+          hint: 'School, degree, or field of study'.tr,
+          controller: _educationController,
+          prefixIcon: Icons.school_outlined,
+          validator: (value) => value != null && value.length > 160
+              ? 'Education must be 160 characters or fewer.'.tr
+              : null,
+        ),
+        _buildVisibilityToggle(
+          'Show education publicly',
+          _showEducation,
+          (value) => setState(() => _showEducation = value),
+        ),
+        const SizedBox(height: 12),
+        CustomTextField(
+          label: 'Height (cm)'.tr,
+          hint: 'For example, 170'.tr,
+          controller: _heightController,
+          prefixIcon: Icons.height,
+          keyboardType: TextInputType.number,
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) return null;
+            final height = int.tryParse(value.trim());
+            if (height == null || height < 100 || height > 250) {
+              return 'Enter a height from 100 to 250 cm.'.tr;
+            }
+            return null;
+          },
+        ),
+        _buildVisibilityToggle(
+          'Show height publicly',
+          _showHeight,
+          (value) => setState(() => _showHeight = value),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: _selectedMaritalStatus,
+          decoration: InputDecoration(
+            labelText: 'Marital status'.tr,
+            prefixIcon: const Icon(Icons.favorite_outline),
+            suffixIcon: _selectedMaritalStatus == null
+                ? null
+                : IconButton(
+                    tooltip: 'Clear'.tr,
+                    onPressed: () =>
+                        setState(() => _selectedMaritalStatus = null),
+                    icon: const Icon(Icons.clear),
+                  ),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+          ),
+          items: _maritalStatusLabels.entries
+              .map(
+                (entry) => DropdownMenuItem(
+                  value: entry.key,
+                  child: Text(entry.value.tr),
+                ),
+              )
+              .toList(),
+          onChanged: (value) => setState(() => _selectedMaritalStatus = value),
+        ),
+        _buildVisibilityToggle(
+          'Show marital status publicly',
+          _showMaritalStatus,
+          (value) => setState(() => _showMaritalStatus = value),
+        ),
+        const SizedBox(height: 12),
+        CustomTextField(
+          label: 'Interests'.tr,
+          hint: 'Separate interests with commas'.tr,
+          controller: _interestsController,
+          prefixIcon: Icons.interests_outlined,
+          maxLines: 2,
+          validator: (value) => value != null && value.length > 500
+              ? 'Interests must be 500 characters or fewer.'.tr
+              : null,
+        ),
+        _buildVisibilityToggle(
+          'Show interests publicly',
+          _showInterests,
+          (value) => setState(() => _showInterests = value),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVisibilityToggle(
+    String label,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
+    return SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label.tr, style: const TextStyle(fontSize: 14)),
+      value: value,
+      activeColor: AppColors.primary,
+      onChanged: onChanged,
+    );
   }
 
   Future<void> _detectLocation() async {
@@ -387,6 +600,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ],
               ),
               const SizedBox(height: 40),
+
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('More about you'.tr, style: AppTextStyles.body2),
+              ),
+              const SizedBox(height: 8),
+              _buildProfileDetailsEditor(),
+              const SizedBox(height: 24),
 
               Obx(() => GradientButton(
                 text: 'Save Changes',

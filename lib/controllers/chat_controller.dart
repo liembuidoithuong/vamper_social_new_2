@@ -361,6 +361,107 @@ class ChatController extends GetxController {
     }
   }
 
+  Future<bool> sendStickerMessage({
+    required int conversationId,
+    required String partnerId,
+    required String stickerId,
+    String? replyTo,
+  }) async {
+    final userId = _authController.currentUser.value?.id;
+    if (userId == null) return false;
+
+    try {
+      isSending.value = true;
+      final response = await _apiService.post(
+        ApiConstants.sendMessage,
+        data: {
+          'conversation_id': conversationId,
+          'sender_id': userId,
+          'receiver_id': partnerId,
+          'message_type': 'sticker',
+          'content': stickerId,
+          'reply_to': ?replyTo,
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ?? 'Unable to send this sticker.',
+        );
+      }
+
+      final message = MessageModel.fromJson(
+        Map<String, dynamic>.from(response.data['data'] as Map),
+      );
+      messages.add(message);
+      fetchConversations();
+      return true;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to send sticker'.tr,
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    } finally {
+      isSending.value = false;
+    }
+  }
+
+  Future<bool> sendGifMessage({
+    required int conversationId,
+    required String partnerId,
+    required XFile gifFile,
+    String? replyTo,
+  }) async {
+    final userId = _authController.currentUser.value?.id;
+    if (userId == null) return false;
+
+    try {
+      isSending.value = true;
+      final bytes = await gifFile.readAsBytes();
+      if (bytes.length > 10 * 1024 * 1024) {
+        throw StateError('GIF files must be 10 MB or smaller.'.tr);
+      }
+
+      final formData = dio.FormData.fromMap({
+        'conversation_id': conversationId,
+        'sender_id': userId,
+        'receiver_id': partnerId,
+        'content': '🎞️ [GIF]',
+        'reply_to': ?replyTo,
+        'gif': dio.MultipartFile.fromBytes(
+          bytes,
+          filename: gifFile.name,
+        ),
+      });
+      final response = await _apiService.post(
+        ApiConstants.sendMessage,
+        data: formData,
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ?? 'Unable to send this GIF.',
+        );
+      }
+
+      final message = MessageModel.fromJson(
+        Map<String, dynamic>.from(response.data['data'] as Map),
+      );
+      messages.add(message);
+      fetchConversations();
+      return true;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to send GIF'.tr,
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    } finally {
+      isSending.value = false;
+    }
+  }
+
   Future<bool> sendImageMessage({
     required int conversationId,
     required String partnerId,

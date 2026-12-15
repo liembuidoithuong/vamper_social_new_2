@@ -46,7 +46,21 @@ class AuthController extends GetxController {
       isLoggedIn.value = await _authService.isLoggedIn();
       print('🔐 Logged in: ${isLoggedIn.value}');
       if (isLoggedIn.value) {
-        currentUser.value = await _authService.getUserData();
+        final storedUser = await _authService.getUserData();
+        currentUser.value = storedUser;
+        if (storedUser != null && storedUser.publicUserId == null) {
+          try {
+            final profile = await fetchUserProfile(storedUser.id);
+            final publicUserId = profile?.publicUserId;
+            if (publicUserId != null) {
+              await updateCachedUser(
+                storedUser.copyWith(publicUserId: publicUserId),
+              );
+            }
+          } catch (error) {
+            debugPrint('Could not refresh the account ID: $error');
+          }
+        }
         print('👤 User: ${currentUser.value?.fullName}');
       }
     } catch (e) {
@@ -527,6 +541,15 @@ class AuthController extends GetxController {
     String? location,
     double? latitude,
     double? longitude,
+    String? education,
+    int? heightCm,
+    String? maritalStatus,
+    String? interests,
+    bool showEducation = false,
+    bool showHeight = false,
+    bool showMaritalStatus = false,
+    bool showInterests = false,
+    bool updateProfileDetails = false,
   }) async {
     if (currentUser.value == null) return false;
 
@@ -544,6 +567,15 @@ class AuthController extends GetxController {
         location: location,
         latitude: latitude,
         longitude: longitude,
+        education: education,
+        heightCm: heightCm,
+        maritalStatus: maritalStatus,
+        interests: interests,
+        showEducation: showEducation,
+        showHeight: showHeight,
+        showMaritalStatus: showMaritalStatus,
+        showInterests: showInterests,
+        updateProfileDetails: updateProfileDetails,
       );
 
       if (response['success'] == true) {
@@ -650,7 +682,27 @@ class AuthController extends GetxController {
       );
 
       if (response['success'] == true) {
-        final photoUrl = response['data']['photo_url']?.toString();
+        final responseData = response['data'];
+        final photoUrl = responseData is Map
+            ? responseData['photo_url']?.toString()
+            : null;
+        if (photoType == 'cover') {
+          final savedUser = responseData is Map
+              ? responseData['user']
+              : null;
+          final savedCoverPhoto = savedUser is Map
+              ? savedUser['cover_photo']?.toString()
+              : null;
+          if (responseData is! Map ||
+              responseData['photo_type'] != 'cover' ||
+              photoUrl == null ||
+              savedCoverPhoto != photoUrl) {
+            throw 'The server did not confirm saving the cover photo. Update the profile API, then try again.';
+          }
+        } else if (photoUrl == null) {
+          throw response['message'] ?? 'Upload failed';
+        }
+
         final current = currentUser.value!;
         currentUser.value = photoType == 'cover'
             ? current.copyWith(coverPhoto: photoUrl)
@@ -671,7 +723,7 @@ class AuthController extends GetxController {
         throw response['message'] ?? 'Upload failed';
       }
     } catch (e) {
-      errorMessage.value = e.toString();
+      errorMessage.value = e.toString().tr;
       Get.snackbar(
         'Error',
         errorMessage.value,

@@ -1,11 +1,13 @@
 <?php
 require_once '../config/cors.php';
 require_once '../config/database.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
 
 try {
+    ensurePublicUserIdentitySchema($db);
     // 1. Dọn dẹp các tài khoản admin cũ nếu có
     $db->exec("DELETE FROM users WHERE email = 'admin'");
 
@@ -21,6 +23,7 @@ try {
     $stmt->bindParam(':pass', $password_hashed);
 
     if ($stmt->execute()) {
+        assignPublicUserId($db, (int)$db->lastInsertId());
         echo "<h1>✅ SUCCESS!</h1>";
         echo "<p>Admin account has been reset successfully.</p>";
         echo "<ul>
@@ -31,7 +34,7 @@ try {
         echo "<p>Now you can go back to the app and login!</p>";
     }
 
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     echo "<h1>❌ ERROR!</h1>";
     echo "Database error: " . $e->getMessage();
 }

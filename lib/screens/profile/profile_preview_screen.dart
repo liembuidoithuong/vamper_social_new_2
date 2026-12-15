@@ -50,14 +50,14 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
       _viewedUser.value = profile;
 
       if (profile.canViewProfileDetails) {
-        final posts = await _feedController.fetchUserPosts(widget.userId);
+        final posts = await _feedController.fetchUserPosts(profile.id);
         _userPosts.assignAll(posts);
       } else {
         _userPosts.clear();
       }
 
-      if (widget.userId != _authController.currentUser.value?.id) {
-        _isFollowing.value = await _authController.isFollowing(widget.userId);
+      if (profile.id != _authController.currentUser.value?.id) {
+        _isFollowing.value = await _authController.isFollowing(profile.id);
       }
     } catch (error) {
       final message = error.toString().toLowerCase();
@@ -76,7 +76,9 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
   }
 
   Future<void> _handleFollowToggle() async {
-    final success = await _authController.toggleFollow(widget.userId);
+    final userId = _viewedUser.value?.id;
+    if (userId == null) return;
+    final success = await _authController.toggleFollow(userId);
     if (success) {
       _isFollowing.value = !_isFollowing.value;
       if (_viewedUser.value?.isPrivateProfile == true) {
@@ -113,7 +115,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                   '${ApiConstants.baseUrl}/block-user.php',
                   data: {
                     'blocker_id': myId,
-                    'blocked_id': widget.userId,
+                    'blocked_id': _viewedUser.value?.id ?? widget.userId,
                     'action': 'block',
                   },
                 );
@@ -305,11 +307,31 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  UserAvatarWithFrame(
-                                    photoUrl: user.profilePhoto,
-                                    frameCode: user.activeProfileFrameCode,
-                                    size: 56,
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      UserAvatarWithFrame(
+                                        photoUrl: user.profilePhoto,
+                                        frameCode:
+                                            user.activeProfileFrameCode,
+                                        size: 56,
+                                      ),
+                                      if (user.publicUserId != null) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'ID: ${user.publicUserId}',
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                   const SizedBox(width: 12),
                                   Text(
@@ -418,6 +440,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                           'Birthday',
                           user.dateOfBirth ?? 'Not specified',
                         ),
+                        _buildOptionalProfileDetails(user),
                       ],
                     ),
                   ),
@@ -551,9 +574,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
   }
 
   Widget _buildPrivateProfileContent(UserModel user) {
-    final coverUrl = _authController.getFullImageUrl(
-      user.coverPhoto ?? user.profilePhoto,
-    );
+    final coverUrl = _authController.getFullImageUrl(user.coverPhoto);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -611,9 +632,22 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                 size: 88,
               ),
             ),
+            if (user.publicUserId != null)
+              Positioned(
+                left: 20,
+                bottom: -63,
+                child: Text(
+                  'ID: ${user.publicUserId}',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
           ],
         ),
-        const SizedBox(height: 54),
+        const SizedBox(height: 76),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Row(
@@ -670,6 +704,65 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
           ),
         ),
         const SizedBox(height: 120),
+      ],
+    );
+  }
+
+  Widget _buildOptionalProfileDetails(UserModel user) {
+    final details = <Widget>[];
+    if ((user.education ?? '').trim().isNotEmpty) {
+      details.add(
+        _buildInfoRow(Icons.school_outlined, 'Education'.tr, user.education!),
+      );
+    }
+    if (user.heightCm != null) {
+      details.add(
+        _buildInfoRow(Icons.height, 'Height'.tr, '${user.heightCm} cm'),
+      );
+    }
+    if ((user.maritalStatus ?? '').trim().isNotEmpty) {
+      const labels = {
+        'single': 'Single',
+        'in_relationship': 'In a relationship',
+        'married': 'Married',
+        'divorced': 'Divorced',
+        'widowed': 'Widowed',
+        'other': 'Other',
+      };
+      final status = user.maritalStatus!;
+      details.add(
+        _buildInfoRow(
+          Icons.favorite_outline,
+          'Marital status'.tr,
+          (labels[status] ?? status).tr,
+        ),
+      );
+    }
+    if ((user.interests ?? '').trim().isNotEmpty) {
+      details.add(
+        _buildInfoRow(
+          Icons.interests_outlined,
+          'Interests'.tr,
+          user.interests!,
+        ),
+      );
+    }
+    if (details.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 24),
+        Text(
+          'More about me'.tr,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...details,
       ],
     );
   }

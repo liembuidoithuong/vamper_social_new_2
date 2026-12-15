@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:cross_file/cross_file.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,9 +11,11 @@ import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/chat_controller.dart';
 import '../../core/constants/api_constants.dart';
+import '../../models/chat_sticker.dart';
 import '../../models/conversation_model.dart';
 import '../../models/gift_model.dart';
 import '../../models/message_model.dart';
+import '../../utils/keyboard_sticker_utils.dart';
 import '../../widgets/gift_celebration_overlay.dart';
 import '../matches/chat_call_screen.dart';
 import '../profile/profile_preview_screen.dart';
@@ -176,6 +180,136 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _pickAndSendGif() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['gif'],
+        withData: true,
+      );
+      if (result == null || !mounted) return;
+
+      final file = result.files.single;
+      if (file.size > 10 * 1024 * 1024) {
+        Get.snackbar(
+          'GIF too large'.tr,
+          'Choose a GIF that is 10 MB or smaller.'.tr,
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        return;
+      }
+      final bytes = file.bytes;
+      if (bytes == null) {
+        throw StateError('The selected GIF could not be read.'.tr);
+      }
+
+      final replyText = _replyingTo?.content;
+      setState(() => _replyingTo = null);
+      final sent = await _chatController.sendGifMessage(
+        conversationId: widget.conversation.conversationId,
+        partnerId: widget.conversation.partnerId,
+        gifFile: XFile.fromData(
+          bytes,
+          name: file.name,
+          mimeType: 'image/gif',
+        ),
+        replyTo: replyText,
+      );
+      if (mounted && sent) _scrollToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      Get.snackbar(
+        'Unable to send GIF'.tr,
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  Future<void> _sendKeyboardSticker(KeyboardInsertedContent content) async {
+    if (!mounted) return;
+
+    final mimeType = content.mimeType.split(';').first.trim().toLowerCase();
+    final extension = keyboardStickerExtensionForMimeType(mimeType);
+    if (extension == null) {
+      Get.snackbar(
+        'Unsupported keyboard sticker'.tr,
+        'This keyboard sticker format is not supported.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) {
+      Get.snackbar(
+        'Unable to read keyboard sticker'.tr,
+        'The keyboard did not provide image data.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
+    if (bytes.length > keyboardStickerMaxBytesForMimeType(mimeType)) {
+      Get.snackbar(
+        'Keyboard sticker too large'.tr,
+        mimeType == 'image/gif'
+            ? 'GIF files must be 10 MB or smaller.'.tr
+            : 'Sticker images must be 5 MB or smaller.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
+    final replyText = _replyingTo?.content;
+    setState(() => _replyingTo = null);
+    final file = XFile.fromData(
+      bytes,
+      name: 'keyboard_sticker.$extension',
+      mimeType: mimeType,
+    );
+    final sent = mimeType == 'image/gif'
+        ? await _chatController.sendGifMessage(
+            conversationId: widget.conversation.conversationId,
+            partnerId: widget.conversation.partnerId,
+            gifFile: file,
+            replyTo: replyText,
+          )
+        : await _chatController.sendImageMessage(
+            conversationId: widget.conversation.conversationId,
+            partnerId: widget.conversation.partnerId,
+            imageFile: file,
+            replyTo: replyText,
+          );
+
+    if (!mounted) return;
+    if (sent) {
+      _scrollToBottom();
+    } else if (mimeType != 'image/gif') {
+      Get.snackbar(
+        'Unable to send keyboard sticker'.tr,
+        'Please try a smaller sticker or use the Vamper sticker picker.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  void _sendSticker(ChatSticker sticker) async {
+    final replyText = _replyingTo?.content;
+    Get.back();
+    if (_replyingTo != null) {
+      setState(() => _replyingTo = null);
+    }
+
+    final sent = await _chatController.sendStickerMessage(
+      conversationId: widget.conversation.conversationId,
+      partnerId: widget.conversation.partnerId,
+      stickerId: sticker.id,
+      replyTo: replyText,
+    );
+    if (mounted && sent) _scrollToBottom();
+  }
+
   void _pickAndSendVideo(ImageSource source) async {
     final XFile? file = await _picker.pickVideo(source: source);
     if (file == null) return;
@@ -221,6 +355,14 @@ class _ChatScreenState extends State<ChatScreen> {
               onTap: () {
                 Get.back();
                 _pickAndSendImage(ImageSource.gallery);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.gif, color: Colors.deepPurple),
+              title: Text('Choose GIF from device'.tr),
+              onTap: () {
+                Get.back();
+                _pickAndSendGif();
               },
             ),
             ListTile(
@@ -291,39 +433,6 @@ class _ChatScreenState extends State<ChatScreen> {
       '🤲',
     ];
 
-    final vamperStickers = [
-      '💖',
-      '💘',
-      '💍',
-      '💎',
-      '👑',
-      '🦄',
-      '🍷',
-      '🥂',
-      '💋',
-      '💃',
-      '🕺',
-      '🌹',
-      '🦋',
-      '💫',
-      '🍀',
-      '🔥',
-      '💌',
-      '🧸',
-      '🍫',
-      '✨',
-      '⭐',
-      '🌟',
-      '💥',
-      '💯',
-      '💢',
-      '💬',
-      '👁️‍🗨️',
-      '💤',
-      '🎉',
-      '🎊',
-    ];
-
     Get.bottomSheet(
       Container(
         color: Colors.white,
@@ -334,13 +443,13 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const TabBar(
+              TabBar(
                 labelColor: AppColors.primary,
                 unselectedLabelColor: AppColors.textLight,
                 indicatorColor: AppColors.primary,
                 tabs: [
-                  Tab(text: 'Emojis (😊)'),
-                  Tab(text: 'Vamper Exclusive (💎)'),
+                  Tab(text: 'Emojis (😊)'.tr),
+                  Tab(text: 'Vamper Exclusive (💎)'.tr),
                 ],
               ),
               const SizedBox(height: 12),
@@ -365,7 +474,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                   emoji,
                                   style: const TextStyle(fontSize: 26),
                                 ),
-                              ),
                             ),
                           );
                         }).toList(),
@@ -375,20 +483,29 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Wrap(
                         spacing: 16,
                         runSpacing: 16,
-                        children: vamperStickers.map((sticker) {
+                        children: vamperChatStickers.map((sticker) {
                           return InkWell(
-                            onTap: () {
-                              _textController.text += sticker;
-                              Get.back();
-                            },
+                            onTap: () => _sendSticker(sticker),
                             child: SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: Center(
-                                child: Text(
-                                  sticker,
-                                  style: const TextStyle(fontSize: 26),
-                                ),
+                              width: 64,
+                              height: 64,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    sticker.emoji,
+                                    style: const TextStyle(fontSize: 30),
+                                  ),
+                                  Text(
+                                    sticker.label.tr,
+                                    style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 9,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
                               ),
                             ),
                           );
@@ -944,6 +1061,15 @@ class _ChatScreenState extends State<ChatScreen> {
                         onPressed: _showEmojiPickerModal,
                       ),
                       IconButton(
+                        tooltip: 'Send a GIF'.tr,
+                        icon: const Icon(
+                          Icons.gif,
+                          color: Colors.deepPurple,
+                          size: 28,
+                        ),
+                        onPressed: _pickAndSendGif,
+                      ),
+                      IconButton(
                         tooltip: 'Send a gift',
                         icon: const Icon(
                           Icons.card_giftcard_rounded,
@@ -955,6 +1081,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       Expanded(
                         child: TextField(
                           controller: _textController,
+                          contentInsertionConfiguration:
+                              ContentInsertionConfiguration(
+                                allowedMimeTypes:
+                                    keyboardStickerImageMimeTypes,
+                                onContentInserted: (content) =>
+                                    unawaited(_sendKeyboardSticker(content)),
+                              ),
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _handleSendText(),
                           decoration: InputDecoration(
@@ -1034,7 +1167,9 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
               decoration: BoxDecoration(
-                color: msg.messageType == 'gift'
+                color: msg.messageType == 'sticker'
+                    ? Colors.transparent
+                    : msg.messageType == 'gift'
                     ? const Color(0xFFFFF0F6)
                     : msg.messageType == 'recalled'
                     ? Colors.grey.shade200
@@ -1045,13 +1180,15 @@ class _ChatScreenState extends State<ChatScreen> {
                   bottomLeft: Radius.circular(isMe ? 16 : 4),
                   bottomRight: Radius.circular(isMe ? 4 : 16),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                boxShadow: msg.messageType == 'sticker'
+                    ? const []
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1066,7 +1203,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         borderRadius: BorderRadius.circular(8),
                         border: Border(
                           left: BorderSide(
-                            color: isMe ? Colors.white : AppColors.primary,
+                            color: isMe && msg.messageType != 'sticker'
+                                ? Colors.white
+                                : AppColors.primary,
                             width: 3,
                           ),
                         ),
@@ -1075,7 +1214,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         'Replying to: ${msg.replyTo}',
                         style: TextStyle(
                           fontSize: 11,
-                          color: isMe
+                          color: isMe && msg.messageType != 'sticker'
                               ? Colors.white70
                               : AppColors.textSecondary,
                         ),
@@ -1136,6 +1275,24 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(height: 6),
                   ],
 
+                  if (msg.messageType == 'sticker') ...[
+                    Center(
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey(msg.id),
+                        tween: Tween(begin: 0.7, end: 1),
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.elasticOut,
+                        builder: (context, scale, child) =>
+                            Transform.scale(scale: scale, child: child),
+                        child: Text(
+                          chatStickerEmoji(msg.content),
+                          style: const TextStyle(fontSize: 72),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+
                   // Image Attachment if present
                   if (msg.messageType == 'image' && mediaUrl != null) ...[
                     ClipRRect(
@@ -1152,6 +1309,40 @@ class _ChatScreenState extends State<ChatScreen> {
                             ),
                           );
                         },
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+
+                  if (msg.messageType == 'gif' && mediaUrl != null) ...[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.network(
+                        mediaUrl,
+                        width: 250,
+                        height: 220,
+                        fit: BoxFit.contain,
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return const SizedBox(
+                            width: 250,
+                            height: 180,
+                            child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) =>
+                            const SizedBox(
+                              width: 250,
+                              height: 150,
+                              child: Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  color: AppColors.textLight,
+                                  size: 36,
+                                ),
+                            ),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -1193,7 +1384,6 @@ class _ChatScreenState extends State<ChatScreen> {
                                   fontSize: 10,
                                 ),
                               ),
-                            ),
                           ),
                         ],
                       ),
@@ -1207,6 +1397,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       if (msg.messageType != 'gift' &&
+                          msg.messageType != 'sticker' &&
+                          msg.messageType != 'gif' &&
                           msg.content != null &&
                           msg.content!.isNotEmpty &&
                           msg.content != '📷 [Photo]' &&
@@ -1247,6 +1439,8 @@ class _ChatScreenState extends State<ChatScreen> {
                             size: 14,
                             color: msg.isRead
                                 ? const Color(0xFF7DDCFF)
+                                : msg.messageType == 'sticker'
+                                ? AppColors.textLight
                                 : Colors.white70,
                           ),
                         ),

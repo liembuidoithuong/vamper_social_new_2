@@ -1,5 +1,6 @@
 class UserModel {
   final String id;
+  final String? publicUserId;
   final String fullName;
   final String email;
   final String role; // Added role
@@ -23,9 +24,18 @@ class UserModel {
   final String? activePartyFrameCode;
   final bool isPrivateProfile;
   final bool canViewProfileDetails;
+  final String? education;
+  final int? heightCm;
+  final String? maritalStatus;
+  final String? interests;
+  final bool showEducation;
+  final bool showHeight;
+  final bool showMaritalStatus;
+  final bool showInterests;
 
   UserModel({
     required this.id,
+    this.publicUserId,
     required this.fullName,
     required this.email,
     this.role = 'user',
@@ -49,6 +59,14 @@ class UserModel {
     this.activePartyFrameCode,
     this.isPrivateProfile = false,
     this.canViewProfileDetails = true,
+    this.education,
+    this.heightCm,
+    this.maritalStatus,
+    this.interests,
+    this.showEducation = false,
+    this.showHeight = false,
+    this.showMaritalStatus = false,
+    this.showInterests = false,
   });
 
   int? get age {
@@ -69,6 +87,7 @@ class UserModel {
 
   UserModel copyWith({
     String? id,
+    String? publicUserId,
     String? fullName,
     String? email,
     String? role,
@@ -92,9 +111,18 @@ class UserModel {
     String? activePartyFrameCode,
     bool? isPrivateProfile,
     bool? canViewProfileDetails,
+    String? education,
+    int? heightCm,
+    String? maritalStatus,
+    String? interests,
+    bool? showEducation,
+    bool? showHeight,
+    bool? showMaritalStatus,
+    bool? showInterests,
   }) {
     return UserModel(
       id: id ?? this.id,
+      publicUserId: publicUserId ?? this.publicUserId,
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       role: role ?? this.role,
@@ -120,12 +148,21 @@ class UserModel {
       isPrivateProfile: isPrivateProfile ?? this.isPrivateProfile,
       canViewProfileDetails:
           canViewProfileDetails ?? this.canViewProfileDetails,
+      education: education ?? this.education,
+      heightCm: heightCm ?? this.heightCm,
+      maritalStatus: maritalStatus ?? this.maritalStatus,
+      interests: interests ?? this.interests,
+      showEducation: showEducation ?? this.showEducation,
+      showHeight: showHeight ?? this.showHeight,
+      showMaritalStatus: showMaritalStatus ?? this.showMaritalStatus,
+      showInterests: showInterests ?? this.showInterests,
     );
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
       id: json['id'].toString(),
+      publicUserId: json['public_user_id']?.toString(),
       fullName: json['full_name'] ?? '',
       email: json['email'] ?? '',
       role: json['role'] ?? 'user',
@@ -167,12 +204,21 @@ class UserModel {
           json['can_view_profile_details'] == true ||
           json['can_view_profile_details'] == 1 ||
           json['can_view_profile_details'] == '1',
+      education: json['education']?.toString(),
+      heightCm: int.tryParse(json['height_cm']?.toString() ?? ''),
+      maritalStatus: json['marital_status']?.toString(),
+      interests: json['interests']?.toString(),
+      showEducation: _parseBool(json['show_education']),
+      showHeight: _parseBool(json['show_height']),
+      showMaritalStatus: _parseBool(json['show_marital_status']),
+      showInterests: _parseBool(json['show_interests']),
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'public_user_id': publicUserId,
       'full_name': fullName,
       'email': email,
       'role': role,
@@ -196,6 +242,17 @@ class UserModel {
       'active_party_frame_code': activePartyFrameCode,
       'is_private_profile': isPrivateProfile,
       'can_view_profile_details': canViewProfileDetails,
+      'education': education,
+      'height_cm': heightCm,
+      'marital_status': maritalStatus,
+      'interests': interests,
+      'show_education': showEducation,
+      'show_height': showHeight,
+      'show_marital_status': showMaritalStatus,
+      'show_interests': showInterests,
     };
   }
 }
+
+bool _parseBool(dynamic value) =>
+    value == true || value == 1 || value == '1' || value == 'true';

@@ -109,7 +109,7 @@ class _SearchScreenState extends State<SearchScreen>
               if (val.trim().isEmpty) _performSearch('');
             },
             decoration: InputDecoration(
-              hintText: 'Search people, posts, email...',
+              hintText: 'Search people, posts, email or 7-digit ID...'.tr,
               hintStyle: const TextStyle(
                 fontSize: 14,
                 color: AppColors.textLight,
@@ -183,7 +183,7 @@ class _SearchScreenState extends State<SearchScreen>
           ),
           SizedBox(height: 8),
           Text(
-            'Search for people by name/email or explore post moments.',
+            'Search for people by name, email, or seven-digit ID.'.tr,
             style: TextStyle(fontSize: 13, color: AppColors.textLight),
             textAlign: TextAlign.center,
           ),
@@ -253,6 +253,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Widget _buildUserCard(Map<String, dynamic> user) {
+    final publicUserId = user['public_user_id']?.toString();
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -276,9 +277,26 @@ class _SearchScreenState extends State<SearchScreen>
               const Icon(Icons.verified, color: Colors.blueAccent, size: 16),
           ],
         ),
-        subtitle: Text(
-          user['email'] ?? '',
-          style: const TextStyle(fontSize: 12, color: AppColors.textLight),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if ((user['email'] ?? '').toString().isNotEmpty)
+              Text(
+                user['email'].toString(),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textLight,
+                ),
+              ),
+            if (publicUserId != null)
+              Text(
+                'ID: $publicUserId',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+          ],
         ),
         trailing: const Icon(Icons.chevron_right, color: AppColors.textLight),
         onTap: () {

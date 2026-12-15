@@ -4,6 +4,7 @@ require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/TwoFactorAuth.php';
 require_once __DIR__ . '/libs/UserProfileMedia.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -39,13 +40,13 @@ if (empty($data->email) || empty($data->password)) {
     ]);
     exit();
 }
-
 try {
+    ensurePublicUserIdentitySchema($db);
     // Normalize email
     $email = strtolower(trim((string)$data->email));
 
     // Query user
-    $query = "SELECT u.id, u.full_name, u.email, u.password, u.profile_photo, u.cover_photo, u.gender,
+    $query = "SELECT u.id, u.public_user_id, u.full_name, u.email, u.password, u.profile_photo, u.cover_photo, u.gender,
                      u.date_of_birth, u.bio, u.location, u.is_verified, u.coins, u.is_active,
                      u.created_at, u.active_profile_frame_id, u.active_party_frame_id,
                      profile_frame.image_url AS active_profile_frame_code,
@@ -133,11 +134,12 @@ try {
         "success" => false,
         "message" => $e->getMessage()
     ]);
-} catch (PDOException $e) {
+} catch (Throwable $e) {
+    error_log('Login failed: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         "success" => false,
-        "message" => "Database error: " . $e->getMessage()
+        "message" => "Unable to complete sign-in. Please try again."
     ]);
 }
 ?>

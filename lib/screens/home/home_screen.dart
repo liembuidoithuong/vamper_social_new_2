@@ -28,6 +28,9 @@ import '../wallet/store_screen.dart';
 import '../wallet/gift_collection_screen.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../settings/settings_screen.dart';
+import '../../services/profile_link_service.dart';
+import '../profile/profile_qr_screen.dart';
+import '../profile/scan_profile_qr_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -61,6 +64,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && Get.isRegistered<ProfileLinkService>()) {
+        Get.find<ProfileLinkService>().activate();
+      }
+    });
     unawaited(_updatePresence('heartbeat'));
     _presenceTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (_isAppResumed) {
@@ -115,6 +123,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presenceTimer?.cancel();
+    if (Get.isRegistered<ProfileLinkService>()) {
+      Get.find<ProfileLinkService>().deactivate();
+    }
     unawaited(_updatePresence('offline'));
     super.dispose();
   }
@@ -879,6 +890,48 @@ class ProfileTab extends StatelessWidget {
                             ),
                           ),
                         ),
+                        OutlinedButton.icon(
+                          onPressed: user == null
+                              ? null
+                              : () => Get.to(
+                                  () => ProfileQrScreen(
+                                    userId: user.publicUserId ?? user.id,
+                                    displayName: user.fullName,
+                                    isPublicUserId: user.publicUserId != null,
+                                  ),
+                                ),
+                          icon: const Icon(Icons.qr_code_2, size: 18),
+                          label: Text('My profile QR code'.tr),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white70),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => Get.to(
+                            () => const ScanProfileQrScreen(),
+                          ),
+                          icon: const Icon(Icons.qr_code_scanner, size: 18),
+                          label: Text('Scan profile QR code'.tr),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white70),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -909,10 +962,29 @@ class ProfileTab extends StatelessWidget {
                               ? CrossAxisAlignment.center
                               : CrossAxisAlignment.start,
                           children: [
-                            UserAvatarWithFrame(
-                              photoUrl: user?.profilePhoto,
-                              frameCode: user?.activeProfileFrameCode,
-                              size: compact ? 104 : 124,
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: compact
+                                  ? CrossAxisAlignment.center
+                                  : CrossAxisAlignment.start,
+                              children: [
+                                UserAvatarWithFrame(
+                                  photoUrl: user?.profilePhoto,
+                                  frameCode: user?.activeProfileFrameCode,
+                                  size: compact ? 104 : 124,
+                                ),
+                                if (user?.publicUserId != null) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'ID: ${user!.publicUserId}',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.9),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                             SizedBox(
                               width: compact ? 0 : 24,

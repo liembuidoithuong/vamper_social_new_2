@@ -3,6 +3,7 @@ require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once '../libs/EmailSender.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -51,6 +52,7 @@ try {
         exit();
     }
 
+    ensurePublicUserIdentitySchema($db);
     try {
         beginDeviceAccountRegistration($db, $deviceId);
     } catch (DomainException $e) {
@@ -81,11 +83,12 @@ try {
 
     if ($stmt->execute()) {
         $user_id = $db->lastInsertId();
+        assignPublicUserId($db, (int)$user_id);
         linkUserToDevice($db, (int)$user_id, $deviceId);
         $db->commit();
         
         // Get user data
-        $query = "SELECT id, full_name, email, profile_photo, is_verified, created_at 
+        $query = "SELECT id, public_user_id, full_name, email, profile_photo, is_verified, created_at
                   FROM users WHERE id = :id";
         $stmt = $db->prepare($query);
         $stmt->bindParam(":id", $user_id);
@@ -185,14 +188,15 @@ try {
         "success" => false,
         "message" => $e->getMessage()
     ]);
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     if ($db->inTransaction()) {
         $db->rollBack();
     }
+    error_log('Registration failed: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         "success" => false,
-        "message" => "Database error: " . $e->getMessage()
+        "message" => "Unable to register user. Please try again."
     ]);
 }
 ?>

@@ -4,6 +4,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/TwoFactorAuth.php';
 require_once __DIR__ . '/libs/UserProfileMedia.php';
+require_once __DIR__ . '/libs/ProfileExtras.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -65,8 +66,9 @@ try {
     $db->commit();
 
     $userId = (int)$record['user_id'];
+    ensurePublicUserIdentitySchema($db);
     $userStmt = $db->prepare(
-        'SELECT u.id, u.full_name, u.email, u.role, u.profile_photo, u.cover_photo, u.gender,
+        'SELECT u.id, u.public_user_id, u.full_name, u.email, u.role, u.profile_photo, u.cover_photo, u.gender,
                 u.date_of_birth, u.bio, u.location, u.is_verified, u.coins,
                 u.is_active, u.created_at, u.active_profile_frame_id,
                 u.active_party_frame_id,

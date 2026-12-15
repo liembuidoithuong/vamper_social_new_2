@@ -5,7 +5,7 @@ class MessageModel {
   final int conversationId;
   final String senderId;
   final String receiverId;
-  final String messageType; // 'text', 'image', 'video', 'gift', or 'recalled'
+  final String messageType; // text, image, gif, video, sticker, gift, recalled
   final String? content;
   final String? mediaUrl;
   final String? replyTo;

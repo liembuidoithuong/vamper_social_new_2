@@ -224,6 +224,8 @@ class AuthService {
     bool showHeight = false,
     bool showMaritalStatus = false,
     bool showInterests = false,
+    String profileTheme = 'classic',
+    String profileEffect = 'none',
     bool updateProfileDetails = false,
   }) async {
     try {
@@ -248,6 +250,8 @@ class AuthService {
             'show_height': showHeight,
             'show_marital_status': showMaritalStatus,
             'show_interests': showInterests,
+            'profile_theme': profileTheme,
+            'profile_effect': profileEffect,
           },
         },
       );

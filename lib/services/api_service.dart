@@ -114,6 +114,10 @@ class ApiService {
       print('🚨 Data: ${error.response?.data}');
     }
 
+    if (error.response?.statusCode == 413) {
+      return 'The upload exceeds the server request limit. Configure PHP post_max_size and the web server request-body limit, then try again.';
+    }
+
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:

@@ -3,6 +3,7 @@ require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
 require_once __DIR__ . '/libs/ChatPresence.php';
+require_once __DIR__ . '/libs/ChatTheme.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -21,6 +22,7 @@ try {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         UNIQUE KEY unique_conv (user1_id, user2_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+    ensureChatThemeSchema($db);
 
     $db->exec("CREATE TABLE IF NOT EXISTS user_settings (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -47,7 +49,7 @@ try {
         INDEX idx_conv (conversation_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
-    $query = "SELECT c.id as conversation_id, c.last_message, c.updated_at,
+    $query = "SELECT c.id as conversation_id, c.last_message, c.chat_theme_id, c.updated_at,
                      CASE WHEN c.user1_id = :uid THEN c.user2_id ELSE c.user1_id END as partner_id
               FROM conversations c
               WHERE c.user1_id = :uid OR c.user2_id = :uid
@@ -112,6 +114,7 @@ try {
                 "partner_verified" => (int)$partner['is_verified'] === 1,
                 "partner_is_online" => (int)$partner['partner_is_online'] === 1,
                 "last_message" => $row['last_message'] ?? 'Matched! Say hi 👋',
+                "chat_theme_id" => $row['chat_theme_id'] ?? 'classic',
                 "unread_count" => (int)$unread_count,
                 "updated_at" => $row['updated_at']
             ];

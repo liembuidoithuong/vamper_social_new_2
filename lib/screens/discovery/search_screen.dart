@@ -5,6 +5,7 @@ import '../../controllers/auth_controller.dart';
 import '../../core/constants/api_constants.dart';
 import '../../models/post_model.dart';
 import '../../widgets/post_card.dart';
+import '../../widgets/public_user_id_label.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../profile/profile_preview_screen.dart';
 
@@ -293,12 +294,10 @@ class _SearchScreenState extends State<SearchScreen>
                 ),
               ),
             if (publicUserId != null)
-              Text(
-                'ID: $publicUserId',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
-                ),
+              PublicUserIdLabel(
+                userId: publicUserId,
+                color: AppColors.textSecondary,
+                fontSize: 11,
               ),
           ],
         ),

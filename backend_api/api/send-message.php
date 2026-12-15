@@ -7,6 +7,40 @@ $database = new Database();
 $db = $database->getConnection();
 $authenticatedUserId = authenticateApiUser($db);
 
+function iniSizeInBytes(string $value): int
+{
+    $value = trim($value);
+    if ($value === '') return 0;
+
+    $unit = strtolower(substr($value, -1));
+    $number = (float)$value;
+    return (int)match ($unit) {
+        'g' => $number * 1024 * 1024 * 1024,
+        'm' => $number * 1024 * 1024,
+        'k' => $number * 1024,
+        default => $number,
+    };
+}
+
+$contentType = strtolower($_SERVER['CONTENT_TYPE'] ?? '');
+$contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+$postMaxSize = ini_get('post_max_size') ?: '0';
+$postMaxBytes = iniSizeInBytes($postMaxSize);
+if (
+    str_starts_with($contentType, 'multipart/form-data')
+    && $postMaxBytes > 0
+    && $contentLength > $postMaxBytes
+    && empty($_POST)
+    && empty($_FILES)
+) {
+    http_response_code(413);
+    echo json_encode([
+        "success" => false,
+        "message" => "This upload exceeds the server's post_max_size limit ({$postMaxSize}). Increase PHP upload limits and try again."
+    ]);
+    exit();
+}
+
 $is_multipart = isset($_FILES['image']) || isset($_FILES['video'])
     || isset($_FILES['gif']) || isset($_FILES['media']);
 $sender_id = $is_multipart ? ($_POST['sender_id'] ?? null) : null;
@@ -148,8 +182,22 @@ try {
     $is_gif = isset($_FILES['gif']);
     if ($is_multipart && $uploaded_file) {
         if ($uploaded_file['error'] !== UPLOAD_ERR_OK) {
-            http_response_code(400);
-            echo json_encode(["success" => false, "message" => "The media upload did not complete."]);
+            $uploadErrorMessage = match ($uploaded_file['error']) {
+                UPLOAD_ERR_INI_SIZE => "This file exceeds the server's upload_max_filesize limit (" . (ini_get('upload_max_filesize') ?: 'unknown') . "). Increase the PHP upload limits and try again.",
+                UPLOAD_ERR_FORM_SIZE => "This file exceeds the form's upload size limit.",
+                UPLOAD_ERR_PARTIAL => "The upload was interrupted. Check your connection and try again.",
+                UPLOAD_ERR_NO_FILE => "No file was received. Please select the sticker or GIF again.",
+                UPLOAD_ERR_NO_TMP_DIR => "The server is missing its temporary upload directory. Contact the server administrator.",
+                UPLOAD_ERR_CANT_WRITE => "The server could not save the uploaded file. Contact the server administrator.",
+                UPLOAD_ERR_EXTENSION => "A server extension stopped the upload. Contact the server administrator.",
+                default => "The media upload did not complete. Please try again.",
+            };
+            http_response_code(
+                in_array($uploaded_file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                    ? 413
+                    : 400
+            );
+            echo json_encode(["success" => false, "message" => $uploadErrorMessage]);
             exit();
         }
 

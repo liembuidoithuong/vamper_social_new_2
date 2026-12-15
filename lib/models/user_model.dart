@@ -32,6 +32,8 @@ class UserModel {
   final bool showHeight;
   final bool showMaritalStatus;
   final bool showInterests;
+  final String profileTheme;
+  final String profileEffect;
 
   UserModel({
     required this.id,
@@ -67,6 +69,8 @@ class UserModel {
     this.showHeight = false,
     this.showMaritalStatus = false,
     this.showInterests = false,
+    this.profileTheme = 'classic',
+    this.profileEffect = 'none',
   });
 
   int? get age {
@@ -119,6 +123,8 @@ class UserModel {
     bool? showHeight,
     bool? showMaritalStatus,
     bool? showInterests,
+    String? profileTheme,
+    String? profileEffect,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -156,6 +162,8 @@ class UserModel {
       showHeight: showHeight ?? this.showHeight,
       showMaritalStatus: showMaritalStatus ?? this.showMaritalStatus,
       showInterests: showInterests ?? this.showInterests,
+      profileTheme: profileTheme ?? this.profileTheme,
+      profileEffect: profileEffect ?? this.profileEffect,
     );
   }
 
@@ -212,6 +220,8 @@ class UserModel {
       showHeight: _parseBool(json['show_height']),
       showMaritalStatus: _parseBool(json['show_marital_status']),
       showInterests: _parseBool(json['show_interests']),
+      profileTheme: json['profile_theme']?.toString() ?? 'classic',
+      profileEffect: json['profile_effect']?.toString() ?? 'none',
     );
   }
 
@@ -250,6 +260,8 @@ class UserModel {
       'show_height': showHeight,
       'show_marital_status': showMaritalStatus,
       'show_interests': showInterests,
+      'profile_theme': profileTheme,
+      'profile_effect': profileEffect,
     };
   }
 }

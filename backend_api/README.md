@@ -18,6 +18,28 @@ issues short-lived room tokens. Microphone publishing is limited to speaker
 seats; screen sharing is limited to the host or a seated participant explicitly
 approved by the host. A host or co-host can lock a participant's microphone.
 
+## Chat GIF and keyboard sticker uploads
+
+Chat accepts GIFs up to 10 MB and still image stickers up to 5 MB. The API
+directory includes `.user.ini` with `upload_max_filesize=12M` and
+`post_max_size=16M` for PHP-FPM/FastCGI hosts that honor per-directory PHP
+settings. Allow up to 16 MB request bodies in the web server or reverse proxy
+as well. For Nginx, set `client_max_body_size 16m`; on shared hosting, configure
+the equivalent PHP and request-body limits in the hosting control panel.
+
+Some hosts disable `.user.ini` overrides or cache them for several minutes.
+If uploads still report a server limit, set these values in the active PHP
+configuration and reload PHP-FPM/Apache. The API now returns the specific PHP
+upload error and configured limit instead of a generic failure.
+
+## Profile appearance
+
+Profile themes and animated effects are stored with the optional profile
+details. The profile API adds the theme/effect columns to
+`user_profile_details` on first use and includes these appearance choices in
+public and private profile headers; private profile posts and details remain
+protected by the existing privacy rules.
+
 ## Shared Party music
 
 The Party host can upload an MP3, MP4 with a supported audio track, M4A, AAC,
@@ -506,6 +528,12 @@ setting is enabled; stale sessions therefore expire without a database reset.
 Opening a conversation marks its incoming messages as read before returning
 them. The sender's chat polling then receives the updated `is_read` state, which
 drives the sent/seen check mark shown on outgoing messages.
+
+Conversation themes are stored on each row in `conversations`, so one-to-one
+chat themes are shared by both participants and isolated from other chats.
+`update-conversation-theme.php` accepts an authenticated participant's theme
+choice; `get-messages.php` and `get-conversations.php` return the saved theme.
+The `chat_theme_id` column is added automatically for existing installations.
 
 ## Voice Match calls
 

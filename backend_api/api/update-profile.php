@@ -82,6 +82,8 @@ try {
         'show_height',
         'show_marital_status',
         'show_interests',
+        'profile_theme',
+        'profile_effect',
     ];
     $submittedKeys = array_keys(get_object_vars($data));
     $updatesDetails = count(array_intersect($detailKeys, $submittedKeys)) > 0;
@@ -153,6 +155,44 @@ try {
             throw new InvalidArgumentException('Choose a valid marital status.');
         }
 
+        $validProfileThemes = [
+            'classic',
+            'rainbow',
+            'christmas',
+            'valentine',
+            'halloween',
+            'lunar_new_year',
+            'ocean',
+            'spring',
+        ];
+        if (property_exists($data, 'profile_theme')) {
+            if (
+                !is_string($data->profile_theme)
+                || !in_array($data->profile_theme, $validProfileThemes, true)
+            ) {
+                throw new InvalidArgumentException('Choose a valid profile theme.');
+            }
+            $details['profile_theme'] = $data->profile_theme;
+        }
+
+        $validProfileEffects = [
+            'none',
+            'sparkles',
+            'snowfall',
+            'hearts',
+            'falling_leaves',
+            'confetti',
+        ];
+        if (property_exists($data, 'profile_effect')) {
+            if (
+                !is_string($data->profile_effect)
+                || !in_array($data->profile_effect, $validProfileEffects, true)
+            ) {
+                throw new InvalidArgumentException('Choose a valid profile effect.');
+            }
+            $details['profile_effect'] = $data->profile_effect;
+        }
+
         $visibilityFields = [
             'show_education',
             'show_height',
@@ -177,10 +217,12 @@ try {
         $db->prepare(
             'INSERT INTO user_profile_details
                 (user_id, education, height_cm, marital_status, interests,
-                 show_education, show_height, show_marital_status, show_interests)
+                 show_education, show_height, show_marital_status, show_interests,
+                 profile_theme, profile_effect)
              VALUES
                 (:user_id, :education, :height_cm, :marital_status, :interests,
-                 :show_education, :show_height, :show_marital_status, :show_interests)
+                 :show_education, :show_height, :show_marital_status, :show_interests,
+                 :profile_theme, :profile_effect)
              ON DUPLICATE KEY UPDATE
                 education = VALUES(education),
                 height_cm = VALUES(height_cm),
@@ -189,7 +231,9 @@ try {
                 show_education = VALUES(show_education),
                 show_height = VALUES(show_height),
                 show_marital_status = VALUES(show_marital_status),
-                show_interests = VALUES(show_interests)'
+                show_interests = VALUES(show_interests),
+                profile_theme = VALUES(profile_theme),
+                profile_effect = VALUES(profile_effect)'
         )->execute([
             ':user_id' => $userId,
             ':education' => $details['education'],
@@ -200,6 +244,8 @@ try {
             ':show_height' => (int)$details['show_height'],
             ':show_marital_status' => (int)$details['show_marital_status'],
             ':show_interests' => (int)$details['show_interests'],
+            ':profile_theme' => $details['profile_theme'],
+            ':profile_effect' => $details['profile_effect'],
         ]);
     }
 

@@ -5,12 +5,15 @@ import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/feed_controller.dart';
 import '../../core/constants/api_constants.dart';
-import '../../widgets/user_avatar_with_frame.dart';
-import '../../models/user_model.dart';
-import '../../models/post_model.dart';
-import '../../widgets/post_card.dart';
-import '../chat/chat_screen.dart';
 import '../../models/conversation_model.dart';
+import '../../models/post_model.dart';
+import '../../models/profile_appearance.dart';
+import '../../models/user_model.dart';
+import '../../widgets/post_card.dart';
+import '../../widgets/profile_effect_overlay.dart';
+import '../../widgets/public_user_id_label.dart';
+import '../../widgets/user_avatar_with_frame.dart';
+import '../chat/chat_screen.dart';
 
 class ProfilePreviewScreen extends StatefulWidget {
   final String userId;
@@ -193,6 +196,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
       }
 
       final bool isSelf = user.id == _authController.currentUser.value?.id;
+      final appearance = profileThemeForId(user.profileTheme);
 
       return Scaffold(
         backgroundColor: Colors.white,
@@ -282,6 +286,19 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                         ),
                       ),
                       Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: appearance.overlayColors,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
                         child: Container(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
@@ -295,6 +312,11 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                               stops: const [0.6, 0.8, 1.0],
                             ),
                           ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: ProfileEffectOverlay(
+                          effectId: user.profileEffect,
                         ),
                       ),
                       Positioned(
@@ -322,13 +344,10 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                                       ),
                                       if (user.publicUserId != null) ...[
                                         const SizedBox(height: 4),
-                                        Text(
-                                          'ID: ${user.publicUserId}',
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                        PublicUserIdLabel(
+                                          userId: user.publicUserId!,
+                                          color: Colors.white70,
+                                          fontSize: 10,
                                         ),
                                       ],
                                     ],
@@ -393,12 +412,12 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'About Me',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                            color: appearance.accentColor,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -421,12 +440,12 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Basics',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                            color: appearance.accentColor,
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -434,13 +453,18 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                           Icons.person_outline,
                           'Gender',
                           user.gender?.capitalizeFirst ?? 'Not specified',
+                          accentColor: appearance.accentColor,
                         ),
                         _buildInfoRow(
                           Icons.cake_outlined,
                           'Birthday',
                           user.dateOfBirth ?? 'Not specified',
+                          accentColor: appearance.accentColor,
                         ),
-                        _buildOptionalProfileDetails(user),
+                        _buildOptionalProfileDetails(
+                          user,
+                          appearance.accentColor,
+                        ),
                       ],
                     ),
                   ),
@@ -448,14 +472,14 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 20),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Text(
                           'Moments',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                            color: appearance.accentColor,
                           ),
                         ),
                       ),
@@ -575,6 +599,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
 
   Widget _buildPrivateProfileContent(UserModel user) {
     final coverUrl = _authController.getFullImageUrl(user.coverPhoto);
+    final appearance = profileThemeForId(user.profileTheme);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,8 +610,8 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
             Container(
               height: 230,
               width: double.infinity,
-              decoration: const BoxDecoration(
-                gradient: AppColors.primaryGradient,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: appearance.overlayColors),
               ),
               child: coverUrl == null
                   ? const Center(
@@ -609,6 +634,19 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                     ),
             ),
             Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: appearance.overlayColors,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -623,6 +661,9 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
                 ),
               ),
             ),
+            Positioned.fill(
+              child: ProfileEffectOverlay(effectId: user.profileEffect),
+            ),
             Positioned(
               left: 20,
               bottom: -42,
@@ -636,13 +677,10 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
               Positioned(
                 left: 20,
                 bottom: -63,
-                child: Text(
-                  'ID: ${user.publicUserId}',
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: PublicUserIdLabel(
+                  userId: user.publicUserId!,
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
                 ),
               ),
           ],
@@ -672,7 +710,10 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
           margin: const EdgeInsets.fromLTRB(20, 24, 20, 0),
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: AppColors.border.withValues(alpha: 0.16),
+            color: appearance.accentColor.withValues(alpha: 0.08),
+            border: Border.all(
+              color: appearance.accentColor.withValues(alpha: 0.2),
+            ),
             borderRadius: BorderRadius.circular(18),
           ),
           child: Column(
@@ -708,16 +749,26 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
     );
   }
 
-  Widget _buildOptionalProfileDetails(UserModel user) {
+  Widget _buildOptionalProfileDetails(UserModel user, Color accentColor) {
     final details = <Widget>[];
     if ((user.education ?? '').trim().isNotEmpty) {
       details.add(
-        _buildInfoRow(Icons.school_outlined, 'Education'.tr, user.education!),
+        _buildInfoRow(
+          Icons.school_outlined,
+          'Education'.tr,
+          user.education!,
+          accentColor: accentColor,
+        ),
       );
     }
     if (user.heightCm != null) {
       details.add(
-        _buildInfoRow(Icons.height, 'Height'.tr, '${user.heightCm} cm'),
+        _buildInfoRow(
+          Icons.height,
+          'Height'.tr,
+          '${user.heightCm} cm',
+          accentColor: accentColor,
+        ),
       );
     }
     if ((user.maritalStatus ?? '').trim().isNotEmpty) {
@@ -735,6 +786,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
           Icons.favorite_outline,
           'Marital status'.tr,
           (labels[status] ?? status).tr,
+          accentColor: accentColor,
         ),
       );
     }
@@ -744,6 +796,7 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
           Icons.interests_outlined,
           'Interests'.tr,
           user.interests!,
+          accentColor: accentColor,
         ),
       );
     }
@@ -755,10 +808,10 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
         const SizedBox(height: 24),
         Text(
           'More about me'.tr,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
+            color: accentColor,
           ),
         ),
         const SizedBox(height: 12),
@@ -799,12 +852,17 @@ class _ProfilePreviewScreenState extends State<ProfilePreviewScreen> {
     );
   }
 
-  Widget _buildInfoRow(IconData icon, String label, String value) {
+  Widget _buildInfoRow(
+    IconData icon,
+    String label,
+    String value, {
+    Color accentColor = AppColors.primary,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
         children: [
-          Icon(icon, color: AppColors.primary, size: 22),
+          Icon(icon, color: accentColor, size: 22),
           const SizedBox(width: 16),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,

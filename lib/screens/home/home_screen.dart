@@ -11,6 +11,8 @@ import '../../controllers/feed_controller.dart';
 import '../../controllers/match_hub_controller.dart';
 import '../../widgets/post_card.dart';
 import '../../widgets/vpc_coin_icon.dart';
+import '../../widgets/public_user_id_label.dart';
+import '../../widgets/user_avatar_with_frame.dart';
 import '../profile/edit_profile_screen.dart';
 import '../profile/help_support_screen.dart';
 import '../profile/profile_preview_screen.dart';
@@ -26,7 +28,6 @@ import '../../l10n/app_localization.dart';
 import 'party_tab.dart';
 import '../wallet/store_screen.dart';
 import '../wallet/gift_collection_screen.dart';
-import '../../widgets/user_avatar_with_frame.dart';
 import '../settings/settings_screen.dart';
 import '../../services/profile_link_service.dart';
 import '../profile/profile_qr_screen.dart';
@@ -975,13 +976,10 @@ class ProfileTab extends StatelessWidget {
                                 ),
                                 if (user?.publicUserId != null) ...[
                                   const SizedBox(height: 6),
-                                  Text(
-                                    'ID: ${user!.publicUserId}',
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.9),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  PublicUserIdLabel(
+                                    userId: user!.publicUserId!,
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                    fontSize: 12,
                                   ),
                                 ],
                               ],

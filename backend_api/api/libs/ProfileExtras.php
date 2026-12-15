@@ -126,8 +126,27 @@ function ensureUserProfileDetailsSchema(PDO $db): void
         show_height TINYINT(1) NOT NULL DEFAULT 0,
         show_marital_status TINYINT(1) NOT NULL DEFAULT 0,
         show_interests TINYINT(1) NOT NULL DEFAULT 0,
+        profile_theme VARCHAR(32) NOT NULL DEFAULT 'classic',
+        profile_effect VARCHAR(32) NOT NULL DEFAULT 'none',
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    foreach ([
+        'profile_theme' => "VARCHAR(32) NOT NULL DEFAULT 'classic'",
+        'profile_effect' => "VARCHAR(32) NOT NULL DEFAULT 'none'",
+    ] as $column => $definition) {
+        $columnStmt = $db->query("SHOW COLUMNS FROM user_profile_details LIKE " . $db->quote($column));
+        if ($columnStmt->fetch(PDO::FETCH_ASSOC) === false) {
+            try {
+                $db->exec("ALTER TABLE user_profile_details ADD COLUMN `$column` $definition");
+            } catch (PDOException $error) {
+                if (($error->errorInfo[1] ?? null) !== 1060) {
+                    throw $error;
+                }
+            }
+        }
+    }
+
     $schemaReady = true;
 }
 
@@ -136,7 +155,8 @@ function getUserProfileDetails(PDO $db, int $userId): array
     ensureUserProfileDetailsSchema($db);
     $stmt = $db->prepare(
         'SELECT education, height_cm, marital_status, interests,
-                show_education, show_height, show_marital_status, show_interests
+                show_education, show_height, show_marital_status, show_interests,
+                profile_theme, profile_effect
          FROM user_profile_details WHERE user_id = :user_id LIMIT 1'
     );
     $stmt->execute([':user_id' => $userId]);
@@ -151,5 +171,7 @@ function getUserProfileDetails(PDO $db, int $userId): array
         'show_height' => 0,
         'show_marital_status' => 0,
         'show_interests' => 0,
+        'profile_theme' => 'classic',
+        'profile_effect' => 'none',
     ];
 }

@@ -549,6 +549,8 @@ class AuthController extends GetxController {
     bool showHeight = false,
     bool showMaritalStatus = false,
     bool showInterests = false,
+    String profileTheme = 'classic',
+    String profileEffect = 'none',
     bool updateProfileDetails = false,
   }) async {
     if (currentUser.value == null) return false;
@@ -575,6 +577,8 @@ class AuthController extends GetxController {
         showHeight: showHeight,
         showMaritalStatus: showMaritalStatus,
         showInterests: showInterests,
+        profileTheme: profileTheme,
+        profileEffect: profileEffect,
         updateProfileDetails: updateProfileDetails,
       );
 

@@ -148,6 +148,8 @@ try {
                 'cover_photo',
                 'is_verified',
                 'active_profile_frame_code',
+                'profile_theme',
+                'profile_effect',
             ]));
         } elseif ($viewer_id !== $profileUserId) {
             foreach ([

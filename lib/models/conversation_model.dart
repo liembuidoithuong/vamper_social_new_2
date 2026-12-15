@@ -9,6 +9,7 @@ class ConversationModel {
   final bool partnerVerified;
   final bool partnerIsOnline;
   final String lastMessage;
+  final String chatThemeId;
   final int unreadCount;
   final DateTime updatedAt;
 
@@ -23,6 +24,7 @@ class ConversationModel {
     required this.partnerVerified,
     this.partnerIsOnline = false,
     required this.lastMessage,
+    this.chatThemeId = 'classic',
     required this.unreadCount,
     required this.updatedAt,
   });
@@ -43,6 +45,7 @@ class ConversationModel {
           json['partner_is_online'] == 1 ||
           json['partner_is_online']?.toString() == '1',
       lastMessage: json['last_message'] ?? '',
+      chatThemeId: json['chat_theme_id']?.toString() ?? 'classic',
       unreadCount: int.parse((json['unread_count'] ?? 0).toString()),
       updatedAt: DateTime.tryParse(json['updated_at'] ?? '') ?? DateTime.now(),
     );

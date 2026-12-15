@@ -10,6 +10,7 @@ import '../../widgets/gradient_button.dart';
 import '../../widgets/loading_overlay.dart';
 import '../../controllers/auth_controller.dart';
 import '../../models/user_model.dart';
+import '../../models/profile_appearance.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -50,6 +51,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   bool _showHeight = false;
   bool _showMaritalStatus = false;
   bool _showInterests = false;
+  String _profileTheme = 'classic';
+  String _profileEffect = 'none';
   bool _isLoadingProfileDetails = true;
   bool _profileDetailsLoaded = false;
 
@@ -115,6 +118,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         _showHeight = profile.showHeight;
         _showMaritalStatus = profile.showMaritalStatus;
         _showInterests = profile.showInterests;
+        _profileTheme = profile.profileTheme;
+        _profileEffect = profile.profileEffect;
       }
     });
   }
@@ -171,6 +176,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         showHeight: _showHeight,
         showMaritalStatus: _showMaritalStatus,
         showInterests: _showInterests,
+        profileTheme: _profileTheme,
+        profileEffect: _profileEffect,
         updateProfileDetails: _profileDetailsLoaded,
       );
 
@@ -303,6 +310,75 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           'Show interests publicly',
           _showInterests,
           (value) => setState(() => _showInterests = value),
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'Profile appearance'.tr,
+          style: const TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Choose a theme and an optional animated effect for your profile. Visitors can see your choices, including on private profiles.'
+              .tr,
+          style: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 13,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Theme'.tr,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: profileThemeChoices.map((theme) {
+            final selected = _profileTheme == theme.id;
+            return ChoiceChip(
+              avatar: CircleAvatar(
+                backgroundColor: theme.accentColor,
+                radius: 8,
+              ),
+              label: Text(theme.label.tr),
+              selected: selected,
+              selectedColor: theme.accentColor,
+              labelStyle: TextStyle(
+                color: selected ? Colors.white : AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+              onSelected: (_) => setState(() => _profileTheme = theme.id),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Effect'.tr,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: profileEffectChoices.map((effect) {
+            final selected = _profileEffect == effect.id;
+            return ChoiceChip(
+              label: Text(effect.label.tr),
+              selected: selected,
+              selectedColor: AppColors.primary,
+              labelStyle: TextStyle(
+                color: selected ? Colors.white : AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+              onSelected: (_) => setState(() => _profileEffect = effect.id),
+            );
+          }).toList(),
         ),
       ],
     );

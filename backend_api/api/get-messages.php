@@ -2,6 +2,7 @@
 require_once '../config/cors.php';
 require_once '../config/database.php';
 require_once __DIR__ . '/libs/ApiAuth.php';
+require_once __DIR__ . '/libs/ChatTheme.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -9,6 +10,15 @@ $db = $database->getConnection();
 $conversation_id = isset($_GET['conversation_id']) ? $_GET['conversation_id'] : null;
 $user_id = authenticateApiUser($db);
 $partner_id = isset($_GET['partner_id']) ? $_GET['partner_id'] : null;
+
+try {
+    ensureChatThemeSchema($db);
+} catch (Throwable $error) {
+    error_log('Unable to prepare chat theme settings: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(["success" => false, "message" => "Unable to load conversation."]);
+    exit();
+}
 
 if (empty($conversation_id) && empty($partner_id)) {
     http_response_code(400);
@@ -47,11 +57,17 @@ try {
     } catch (Exception $e) {}
 
     $participantStmt = $db->prepare(
-        'SELECT COUNT(*) FROM conversations
-         WHERE id = :cid AND (user1_id = :uid OR user2_id = :uid)'
+        'SELECT chat_theme_id FROM conversations
+         WHERE id = :cid
+           AND (user1_id = :user_id_one OR user2_id = :user_id_two)'
     );
-    $participantStmt->execute([':cid' => $conversation_id, ':uid' => $user_id]);
-    if ((int)$participantStmt->fetchColumn() === 0) {
+    $participantStmt->execute([
+        ':cid' => $conversation_id,
+        ':user_id_one' => $user_id,
+        ':user_id_two' => $user_id,
+    ]);
+    $chatThemeId = $participantStmt->fetchColumn();
+    if ($chatThemeId === false) {
         http_response_code(403);
         echo json_encode(["success" => false, "message" => "You are not part of this conversation."]);
         exit();
@@ -75,6 +91,7 @@ try {
     echo json_encode([
         "success" => true,
         "conversation_id" => (int)$conversation_id,
+        "chat_theme_id" => $chatThemeId ?: 'classic',
         "data" => $messages
     ]);
 

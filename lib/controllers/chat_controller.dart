@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:image_picker/image_picker.dart';
 import '../core/constants/api_constants.dart';
+import '../models/chat_theme.dart';
 import '../models/conversation_model.dart';
 import '../models/gift_model.dart';
 import '../models/message_model.dart';
@@ -19,11 +20,14 @@ class ChatController extends GetxController {
   final RxBool isLoadingConversations = false.obs;
   final RxBool isLoadingMessages = false.obs;
   final RxBool isSending = false.obs;
+  final RxBool isUpdatingChatTheme = false.obs;
+  final RxString activeChatThemeId = 'classic'.obs;
 
   Timer? _pollingTimer;
   Timer? _notificationTimer;
   Timer? _conversationTimer;
   int? _activeConversationId;
+  String? _activePartnerId;
   final Map<String, String> _pendingGiftRequestIds = {};
   final Set<int> _announcedGiftMessageIds = {};
   bool _isSendingGift = false;
@@ -261,7 +265,15 @@ class ChatController extends GetxController {
           final realCid = int.parse(
             response.data['conversation_id'].toString(),
           );
-          _activeConversationId = realCid;
+          if (_activePartnerId == null ||
+              partnerId == null ||
+              _activePartnerId == partnerId) {
+            _activeConversationId = realCid;
+            final themeId = response.data['chat_theme_id']?.toString();
+            if (themeId != null) {
+              activeChatThemeId.value = chatThemeForId(themeId).id;
+            }
+          }
         }
         final List data = response.data['data'] ?? [];
         final fetchedMessages = data
@@ -292,10 +304,13 @@ class ChatController extends GetxController {
   void startPollingMessages(
     int conversationId, {
     String? partnerId,
+    String initialThemeId = 'classic',
     void Function(MessageModel gift)? onNewReceivedGift,
   }) {
     _stopPolling();
     _activeConversationId = conversationId > 0 ? conversationId : null;
+    _activePartnerId = partnerId;
+    activeChatThemeId.value = chatThemeForId(initialThemeId).id;
     _hasMessageBaseline = false;
     _announcedGiftMessageIds.clear();
     this.onNewReceivedGift = onNewReceivedGift;
@@ -312,6 +327,59 @@ class ChatController extends GetxController {
     _pollingTimer?.cancel();
     _pollingTimer = null;
     _activeConversationId = null;
+    _activePartnerId = null;
+  }
+
+  Future<bool> updateConversationTheme(String themeId) async {
+    if (!chatThemeOptions.any((theme) => theme.id == themeId)) {
+      throw ArgumentError.value(themeId, 'themeId', 'Unknown chat theme');
+    }
+
+    final conversationId = _activeConversationId;
+    if (conversationId == null || conversationId <= 0) {
+      Get.snackbar(
+        'Unable to change theme'.tr,
+        'Wait for the conversation to finish loading, then try again.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+
+    final previousThemeId = activeChatThemeId.value;
+    isUpdatingChatTheme.value = true;
+    activeChatThemeId.value = themeId;
+    try {
+      final response = await _apiService.post(
+        ApiConstants.updateConversationTheme,
+        data: {
+          'conversation_id': conversationId,
+          'chat_theme_id': themeId,
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'Unable to update this conversation theme.',
+        );
+      }
+
+      final savedThemeId = response.data['chat_theme_id']?.toString();
+      activeChatThemeId.value = chatThemeForId(savedThemeId ?? themeId).id;
+      fetchConversations();
+      return true;
+    } catch (error) {
+      if (_activeConversationId == conversationId) {
+        activeChatThemeId.value = previousThemeId;
+      }
+      Get.snackbar(
+        'Unable to change theme'.tr,
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    } finally {
+      isUpdatingChatTheme.value = false;
+    }
   }
 
   Future<bool> sendTextMessage({
@@ -498,9 +566,16 @@ class ChatController extends GetxController {
         fetchConversations(); // refresh inbox snippet
         return true;
       }
-      return false;
+      throw StateError(
+        response.data['message']?.toString() ??
+            'Unable to send this image. Please try again.',
+      );
     } catch (e) {
-      print('Error sending image message: $e');
+      Get.snackbar(
+        'Unable to send image'.tr,
+        e.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
       return false;
     } finally {
       isSending.value = false;

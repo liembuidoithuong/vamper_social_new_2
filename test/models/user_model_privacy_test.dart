@@ -15,6 +15,8 @@ void main() {
       'is_verified': true,
       'is_active': true,
       'created_at': '2026-01-01',
+      'profile_theme': 'christmas',
+      'profile_effect': 'snowfall',
     });
 
     expect(user.coverPhoto, 'uploads/cover.jpg');
@@ -22,6 +24,8 @@ void main() {
     expect(user.activeProfileFrameCode, 'frames/frame.png');
     expect(user.isPrivateProfile, isTrue);
     expect(user.canViewProfileDetails, isFalse);
+    expect(user.profileTheme, 'christmas');
+    expect(user.profileEffect, 'snowfall');
     expect(user.bio, isNull);
     expect(user.dateOfBirth, isNull);
   });
@@ -69,5 +73,7 @@ void main() {
 
     expect(user.isPrivateProfile, isFalse);
     expect(user.canViewProfileDetails, isTrue);
+    expect(user.profileTheme, 'classic');
+    expect(user.profileEffect, 'none');
   });
 }

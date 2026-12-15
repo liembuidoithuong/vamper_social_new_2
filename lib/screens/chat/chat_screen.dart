@@ -11,6 +11,7 @@ import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/chat_controller.dart';
 import '../../core/constants/api_constants.dart';
+import '../../models/chat_theme.dart';
 import '../../models/chat_sticker.dart';
 import '../../models/conversation_model.dart';
 import '../../models/gift_model.dart';
@@ -56,6 +57,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _chatController.startPollingMessages(
       widget.conversation.conversationId,
       partnerId: widget.conversation.partnerId,
+      initialThemeId: widget.conversation.chatThemeId,
       onNewReceivedGift: _enqueueGiftEffect,
     );
     _incomingCallTimer = Timer.periodic(
@@ -285,12 +287,6 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted) return;
     if (sent) {
       _scrollToBottom();
-    } else if (mimeType != 'image/gif') {
-      Get.snackbar(
-        'Unable to send keyboard sticker'.tr,
-        'Please try a smaller sticker or use the Vamper sticker picker.'.tr,
-        snackPosition: SnackPosition.BOTTOM,
-      );
     }
   }
 
@@ -376,6 +372,105 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  void _showChatThemePicker() {
+    if (_chatController.isUpdatingChatTheme.value) return;
+
+    Get.bottomSheet(
+      SafeArea(
+        child: Container(
+          height: MediaQuery.of(context).size.height * 0.68,
+          padding: const EdgeInsets.all(20),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Chat theme'.tr,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The selected theme is shared with both people in this conversation. The latest change applies to both.'
+                    .tr,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Obx(
+                  () => ListView.separated(
+                    itemCount: chatThemeOptions.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final theme = chatThemeOptions[index];
+                      final selected =
+                          _chatController.activeChatThemeId.value == theme.id;
+                      return ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                            color: selected
+                                ? theme.accentColor
+                                : Colors.grey.shade200,
+                            width: selected ? 2 : 1,
+                          ),
+                        ),
+                        leading: Container(
+                          width: 48,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: theme.backgroundColor,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Container(
+                              width: 24,
+                              height: 18,
+                              margin: const EdgeInsets.only(right: 5),
+                              decoration: BoxDecoration(
+                                color: theme.sentBubbleColor,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                          ),
+                        ),
+                        title: Text(theme.label.tr),
+                        trailing: selected
+                            ? Icon(Icons.check_circle, color: theme.accentColor)
+                            : null,
+                        onTap: _chatController.isUpdatingChatTheme.value
+                            ? null
+                            : () {
+                                Get.back();
+                                unawaited(
+                                  _chatController.updateConversationTheme(
+                                    theme.id,
+                                  ),
+                                );
+                              },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      isScrollControlled: true,
     );
   }
 
@@ -808,11 +903,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F9),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
+      appBar: Obx(() {
+        final theme = chatThemeForId(_chatController.activeChatThemeId.value);
+        return AppBar(
+        backgroundColor: theme.headerColor,
         elevation: 1,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: AppColors.textPrimary),
+          icon: Icon(Icons.arrow_back_ios, color: theme.headerTextColor),
           onPressed: () => Get.back(),
         ),
         title: InkWell(
@@ -859,8 +956,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         Text(
                           '${widget.conversation.partnerName}, ${widget.conversation.partnerAge}',
-                          style: const TextStyle(
-                            color: AppColors.textPrimary,
+                          style: TextStyle(
+                            color: theme.headerTextColor,
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
                           ),
@@ -874,10 +971,10 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                       ],
                     ),
-                    const Text(
+                    Text(
                       'Tap to view profile',
                       style: TextStyle(
-                        color: AppColors.textLight,
+                        color: theme.secondaryTextColor,
                         fontSize: 11,
                       ),
                     ),
@@ -889,19 +986,29 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Chat theme'.tr,
+            onPressed: _showChatThemePicker,
+            icon: Icon(Icons.palette_outlined, color: theme.accentColor),
+          ),
+          IconButton(
             tooltip: 'Audio call',
             onPressed: () => _startChatCall('audio'),
-            icon: const Icon(Icons.call_rounded, color: AppColors.primary),
+            icon: Icon(Icons.call_rounded, color: theme.accentColor),
           ),
           IconButton(
             tooltip: 'Video call',
             onPressed: () => _startChatCall('video'),
-            icon: const Icon(Icons.videocam_rounded, color: AppColors.primary),
+            icon: Icon(Icons.videocam_rounded, color: theme.accentColor),
           ),
           const SizedBox(width: 4),
         ],
-      ),
-      body: Stack(
+      );
+      }),
+      body: Obx(() {
+        final theme = chatThemeForId(_chatController.activeChatThemeId.value);
+        return ColoredBox(
+        color: theme.backgroundColor,
+        child: Stack(
         children: [
           Column(
             children: [
@@ -910,10 +1017,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: Obx(() {
                   if (_chatController.isLoadingMessages.value &&
                       _chatController.messages.isEmpty) {
-                    return const Center(
-                      child: CircularProgressIndicator(
-                        color: AppColors.primary,
-                      ),
+                    return Center(
+                      child: CircularProgressIndicator(color: theme.accentColor),
                     );
                   }
 
@@ -960,16 +1065,17 @@ class _ChatScreenState extends State<ChatScreen> {
                           const SizedBox(height: 12),
                           Text(
                             'You matched with ${widget.conversation.partnerName}! 🎉',
-                            style: const TextStyle(
+                            style: TextStyle(
+                              color: theme.headerTextColor,
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
                             ),
                           ),
                           const SizedBox(height: 6),
-                          const Text(
+                          Text(
                             'Say hi or send a photo to start the conversation.',
                             style: TextStyle(
-                              color: AppColors.textLight,
+                              color: theme.secondaryTextColor,
                               fontSize: 12,
                             ),
                           ),
@@ -1003,31 +1109,31 @@ class _ChatScreenState extends State<ChatScreen> {
                     horizontal: 16,
                     vertical: 8,
                   ),
-                  color: Colors.grey.shade200,
+                  color: theme.composerColor,
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.reply,
-                        color: AppColors.primary,
+                        color: theme.accentColor,
                         size: 18,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Replying to: ${_replyingTo!.content}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
-                            color: AppColors.textSecondary,
+                            color: theme.secondaryTextColor,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.close,
                           size: 18,
-                          color: AppColors.textLight,
+                          color: theme.secondaryTextColor,
                         ),
                         onPressed: () => setState(() => _replyingTo = null),
                       ),
@@ -1041,14 +1147,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   horizontal: 12,
                   vertical: 8,
                 ),
-                color: Colors.white,
+                color: theme.composerColor,
                 child: SafeArea(
                   child: Row(
                     children: [
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.add_photo_alternate_rounded,
-                          color: AppColors.primary,
+                          color: theme.accentColor,
                           size: 26,
                         ),
                         onPressed: _showMediaPickerModal,
@@ -1060,15 +1166,6 @@ class _ChatScreenState extends State<ChatScreen> {
                           size: 26,
                         ),
                         onPressed: _showEmojiPickerModal,
-                      ),
-                      IconButton(
-                        tooltip: 'Send a GIF'.tr,
-                        icon: const Icon(
-                          Icons.gif,
-                          color: Colors.deepPurple,
-                          size: 28,
-                        ),
-                        onPressed: _pickAndSendGif,
                       ),
                       IconButton(
                         tooltip: 'Send a gift',
@@ -1093,12 +1190,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           onSubmitted: (_) => _handleSendText(),
                           decoration: InputDecoration(
                             hintText: 'Type a message...',
-                            hintStyle: const TextStyle(
+                            hintStyle: TextStyle(
                               fontSize: 14,
-                              color: AppColors.textLight,
+                              color: theme.secondaryTextColor,
                             ),
                             filled: true,
-                            fillColor: const Color(0xFFF0F2F5),
+                            fillColor: theme.backgroundColor,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
                               borderSide: BorderSide.none,
@@ -1108,23 +1205,24 @@ class _ChatScreenState extends State<ChatScreen> {
                               vertical: 10,
                             ),
                           ),
+                          style: TextStyle(color: theme.headerTextColor),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Obx(() {
                         return _chatController.isSending.value
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 24,
                                 height: 24,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: AppColors.primary,
+                                  color: theme.accentColor,
                                 ),
                               )
                             : IconButton(
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.send_rounded,
-                                  color: AppColors.primary,
+                                  color: theme.accentColor,
                                   size: 28,
                                 ),
                                 onPressed: _handleSendText,
@@ -1148,12 +1246,15 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
         ],
       ),
+        );
+      }),
     );
   }
 
   Widget _buildMessageBubble(MessageModel msg, bool isMe) {
     final mediaUrl = _authController.getFullImageUrl(msg.mediaUrl);
     final timeStr = DateFormat('jm').format(msg.createdAt);
+    final theme = chatThemeForId(_chatController.activeChatThemeId.value);
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -1174,7 +1275,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     ? const Color(0xFFFFF0F6)
                     : msg.messageType == 'recalled'
                     ? Colors.grey.shade200
-                    : (isMe ? AppColors.primary : Colors.white),
+                    : (isMe
+                          ? theme.sentBubbleColor
+                          : theme.receivedBubbleColor),
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(16),
                   topRight: const Radius.circular(16),
@@ -1206,7 +1309,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           left: BorderSide(
                             color: isMe && msg.messageType != 'sticker'
                                 ? Colors.white
-                                : AppColors.primary,
+                                : theme.accentColor,
                             width: 3,
                           ),
                         ),
@@ -1217,7 +1320,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           fontSize: 11,
                           color: isMe && msg.messageType != 'sticker'
                               ? Colors.white70
-                              : AppColors.textSecondary,
+                              : theme.secondaryTextColor,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1411,10 +1514,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             msg.content!,
                             style: TextStyle(
                               color: msg.messageType == 'recalled'
-                                  ? AppColors.textLight
+                                  ? theme.secondaryTextColor
                                   : (isMe
                                         ? Colors.white
-                                        : AppColors.textPrimary),
+                                        : theme.textColor),
                               fontSize: 14,
                               fontStyle: msg.messageType == 'recalled'
                                   ? FontStyle.italic
@@ -1427,8 +1530,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           timeStr,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
+                          style: TextStyle(
+                            color: isMe && msg.messageType != 'sticker'
+                                ? Colors.white70
+                                : theme.secondaryTextColor,
                             fontSize: 10,
                           ),
                         ),

@@ -5,6 +5,7 @@ import '../../app/theme/app_colors.dart';
 import '../../controllers/chat_controller.dart';
 import '../../models/conversation_model.dart';
 import '../../widgets/user_avatar_with_frame.dart';
+import 'group_conversations_screen.dart';
 import 'chat_screen.dart';
 
 class ConversationsScreen extends StatelessWidget {
@@ -28,6 +29,11 @@ class ConversationsScreen extends StatelessWidget {
         ),
         centerTitle: false,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.groups, color: AppColors.textPrimary),
+            tooltip: 'Group chats',
+            onPressed: () => Get.to(() => const GroupConversationsScreen()),
+          ),
           IconButton(
             icon: const Icon(Icons.refresh, color: AppColors.textPrimary),
             onPressed: () => chatController.fetchConversations(),

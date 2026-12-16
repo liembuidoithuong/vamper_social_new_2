@@ -1,5 +1,25 @@
 # Party room media configuration
 
+## Telegram-style group chat
+
+Import `../add_telegram_group_chat.sql` once after the existing
+`vamper_social.sql` dump. The migration creates group metadata, members,
+roles, messages, reactions, read receipts, invites, join requests, pinned
+messages, moderation events, topics, and polls.
+
+The authenticated Flutter app calls `group-chat.php` through the
+`ApiConstants.groupChat` endpoint. Supported actions include `create`, `list`,
+`get`, `update`, `join`, `leave`, `add_member`, `remove_member`, `set_role`,
+`members`, `send_message`, `sync`, `mark_read`, `react`, `edit_message`,
+`delete_message`, `pin_message`, and `unpin_message`.
+
+The API also initializes the tables automatically on first use, but the SQL
+migration is recommended for an explicit schema deployment and for MySQL
+foreign-key integrity. The database account needs `CREATE` permission for
+additive first-use initialization. Group media uploads should use the existing
+authenticated media upload limits; direct group media implementation should not
+store files outside the API upload directories.
+
 Party voice and screen sharing use LiveKit. Configure these variables in the
 PHP-FPM/Apache environment on the API server; do not put the API secret in
 Flutter, the SQL dump, or a public `.env` file:

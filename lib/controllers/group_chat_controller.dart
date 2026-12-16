@@ -1,0 +1,350 @@
+import 'dart:async';
+
+import 'package:get/get.dart';
+
+import '../core/constants/api_constants.dart';
+import '../models/group_chat_model.dart';
+import '../services/api_service.dart';
+import 'auth_controller.dart';
+
+class GroupChatController extends GetxController {
+  final ApiService _apiService = ApiService();
+  final AuthController _authController = Get.find<AuthController>();
+
+  final RxList<GroupChatModel> groups = <GroupChatModel>[].obs;
+  final RxList<GroupMessageModel> messages = <GroupMessageModel>[].obs;
+  final RxList<Map<String, dynamic>> members =
+      <Map<String, dynamic>>[].obs;
+  final RxBool isLoading = false.obs;
+  final RxBool isSending = false.obs;
+
+  int get currentUserId => _authController.currentUser.value?.id ?? 0;
+
+  Timer? _pollTimer;
+  int _activeGroupId = 0;
+  int _lastMessageId = 0;
+
+  @override
+  void onInit() {
+    super.onInit();
+    fetchGroups();
+  }
+
+  @override
+  void onClose() {
+    stopPolling();
+    super.onClose();
+  }
+
+  Future<void> fetchGroups() async {
+    isLoading.value = true;
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {'action': 'list'},
+      );
+      if (response.data['success'] == true) {
+        groups.value = (response.data['data'] as List? ?? const [])
+            .map(
+              (item) => GroupChatModel.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList();
+      }
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  Future<GroupChatModel?> createGroup({
+    required String title,
+    String? description,
+  }) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'create',
+        'title': title,
+        'description': description ?? '',
+        'visibility': 'private',
+      },
+    );
+    if (response.data['success'] != true) return null;
+    await fetchGroups();
+    return GroupChatModel.fromJson(
+      Map<String, dynamic>.from(response.data['data'] as Map),
+    );
+  }
+
+  Future<Map<String, dynamic>?> getGroup(int groupId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {'action': 'get', 'group_id': groupId},
+    );
+    if (response.data['success'] != true) return null;
+    return Map<String, dynamic>.from(response.data['data'] as Map);
+  }
+
+  Future<void> fetchMembers(int groupId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {'action': 'members', 'group_id': groupId},
+    );
+    if (response.data['success'] == true) {
+      members.value = (response.data['data'] as List? ?? const [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+    }
+  }
+
+  void startPolling(int groupId) {
+    stopPolling();
+    _activeGroupId = groupId;
+    _lastMessageId = 0;
+    messages.clear();
+    fetchMessages(groupId);
+    fetchMembers(groupId);
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => fetchMessages(groupId, silent: true),
+    );
+  }
+
+  void stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  Future<void> fetchMessages(int groupId, {bool silent = false}) async {
+    try {
+      if (!silent) isLoading.value = true;
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'sync',
+          'group_id': groupId,
+          'after_message_id': _lastMessageId,
+        },
+      );
+      if (response.data['success'] == true) {
+        final items = (response.data['data'] as List? ?? const []);
+        for (final item in items) {
+          final message = GroupMessageModel.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          );
+          if (message.id > _lastMessageId) _lastMessageId = message.id;
+          final index = messages.indexWhere((element) => element.id == message.id);
+          if (index >= 0) {
+            messages[index] = message;
+          } else {
+            messages.add(message);
+          }
+        }
+        if (messages.isNotEmpty) {
+          await markRead(groupId, messages.last.id);
+        }
+      }
+    } finally {
+      if (!silent) isLoading.value = false;
+    }
+  }
+
+  Future<bool> sendMessage({
+    required int groupId,
+    required String content,
+    int? replyToMessageId,
+  }) async {
+    if (content.trim().isEmpty) return false;
+    isSending.value = true;
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'send_message',
+          'group_id': groupId,
+          'content': content.trim(),
+          'reply_to_message_id': replyToMessageId,
+        },
+      );
+      if (response.data['success'] == true) {
+        await fetchMessages(groupId);
+        await fetchGroups();
+        return true;
+      }
+      Get.snackbar(
+        'Unable to send',
+        response.data['message']?.toString() ?? 'Group message failed.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    } finally {
+      isSending.value = false;
+    }
+  }
+
+  Future<bool> markRead(int groupId, int messageId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'mark_read',
+        'group_id': groupId,
+        'message_id': messageId,
+      },
+    );
+    return response.data['success'] == true;
+  }
+
+  Future<void> react({
+    required int groupId,
+    required int messageId,
+    required String reaction,
+  }) async {
+    await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'react',
+        'group_id': groupId,
+        'message_id': messageId,
+        'reaction': reaction,
+      },
+    );
+  }
+
+  Future<bool> editMessage({
+    required int groupId,
+    required int messageId,
+    required String content,
+  }) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'edit_message',
+        'group_id': groupId,
+        'message_id': messageId,
+        'content': content,
+      },
+    );
+    if (response.data['success'] == true) {
+      await fetchMessages(groupId);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> deleteMessage({
+    required int groupId,
+    required int messageId,
+  }) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'delete_message',
+        'group_id': groupId,
+        'message_id': messageId,
+      },
+    );
+    if (response.data['success'] == true) {
+      await fetchMessages(groupId);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> pinMessage({
+    required int groupId,
+    required int messageId,
+  }) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'pin_message',
+        'group_id': groupId,
+        'message_id': messageId,
+      },
+    );
+    return response.data['success'] == true;
+  }
+
+  Future<bool> leaveGroup(int groupId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {'action': 'leave', 'group_id': groupId},
+    );
+    if (response.data['success'] == true) {
+      stopPolling();
+      await fetchGroups();
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> addMember(int groupId, int targetUserId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'add_member',
+        'group_id': groupId,
+        'target_user_id': targetUserId,
+      },
+    );
+    if (response.data['success'] == true) {
+      await fetchMembers(groupId);
+      return true;
+    }
+    return false;
+  }
+
+  Future<Map<String, dynamic>? joinWithInvite(String inviteToken) async {
+    if (inviteToken.isEmpty) return null;
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'join',
+        'invite_token': inviteToken,
+      },
+    );
+    if (response.data['success'] == true) {
+      return Map<String, dynamic>.from(response.data as Map);
+    }
+    Get.snackbar(
+      'Unable to join',
+      response.data['message']?.toString() ?? 'Invite is invalid.',
+      snackPosition: SnackPosition.BOTTOM,
+    );
+    return null;
+  }
+
+  Future<bool> setRole(int groupId, int targetUserId, String role) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'set_role',
+        'group_id': groupId,
+        'target_user_id': targetUserId,
+        'role': role,
+      },
+    );
+    if (response.data['success'] == true) {
+      await fetchMembers(groupId);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> removeMember(int groupId, int targetUserId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {
+        'action': 'remove_member',
+        'group_id': groupId,
+        'target_user_id': targetUserId,
+      },
+    );
+    if (response.data['success'] == true) {
+      await fetchMembers(groupId);
+      return true;
+    }
+    return false;
+  }
+}

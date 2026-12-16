@@ -66,6 +66,7 @@ class ApiConstants {
   // Chat & Conversations
   static String get getConversations => '$baseUrl/get-conversations.php';
   static String get getMessages => '$baseUrl/get-messages.php';
+  static String get groupChat => '$baseUrl/group-chat.php';
   static String get updateConversationTheme =>
       '$baseUrl/update-conversation-theme.php';
   static String get sendMessage => '$baseUrl/send-message.php';

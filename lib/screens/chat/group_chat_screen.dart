@@ -224,14 +224,14 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: Obx(
-                  () => ListView.separated(
+                child: Obx(() {
+                  final selectedThemeId = _controller.activeThemeId.value;
+                  return ListView.separated(
                     itemCount: chatThemeOptions.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final theme = chatThemeOptions[index];
-                      final selected =
-                          _controller.activeThemeId.value == theme.id;
+                      final selected = selectedThemeId == theme.id;
                       return ListTile(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(15),
@@ -275,8 +275,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         },
                       );
                     },
-                  ),
-                ),
+                  );
+                }),
               ),
             ],
           ),

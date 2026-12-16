@@ -184,7 +184,9 @@ function ensureGroupChatSchema(PDO $db): void
         editor_id INT NOT NULL,
         old_content TEXT NULL,
         new_content TEXT NULL,
-        edited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        edited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_group_message_edits_message (message_id, edited_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
     $db->exec("CREATE TABLE IF NOT EXISTS chat_group_topics (

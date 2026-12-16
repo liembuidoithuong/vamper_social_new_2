@@ -1,4 +1,4 @@
- dự -- Telegram-style group chat schema migration for vamper_social
+-- Telegram-style group chat schema migration for vamper_social
 -- Compatible with MySQL 8.0 / MariaDB 10.5+
 -- Import this file after vamper_social.sql.
 

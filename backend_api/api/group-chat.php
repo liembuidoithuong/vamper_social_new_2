@@ -15,6 +15,21 @@ function groupChatThemeIds(): array
     return ['classic', 'ocean', 'sunset', 'love', 'midnight', 'forest', 'lavender'];
 }
 
+function groupIniSizeInBytes(string $value): int
+{
+    $value = trim($value);
+    if ($value === '') return 0;
+
+    $unit = strtolower(substr($value, -1));
+    $number = (float)$value;
+    return (int)match ($unit) {
+        'g' => $number * 1024 * 1024 * 1024,
+        'm' => $number * 1024 * 1024,
+        'k' => $number * 1024,
+        default => $number,
+    };
+}
+
 function ensureGroupChatSchema(PDO $db): void
 {
     $db->exec("CREATE TABLE IF NOT EXISTS chat_groups (
@@ -265,6 +280,21 @@ $userId = authenticateApiUser($db);
 
 $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
 $isMultipart = str_starts_with($contentType, 'multipart/form-data');
+$contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+$postMaxSize = ini_get('post_max_size') ?: '0';
+$postMaxBytes = groupIniSizeInBytes($postMaxSize);
+if (
+    $isMultipart
+    && $postMaxBytes > 0
+    && $contentLength > $postMaxBytes
+    && empty($_POST)
+    && empty($_FILES)
+) {
+    groupRespond(413, [
+        'success' => false,
+        'message' => "This upload exceeds the server's post_max_size limit ({$postMaxSize}).",
+    ]);
+}
 $raw = $isMultipart ? null : file_get_contents('php://input');
 $data = $isMultipart ? $_POST : json_decode((string)$raw, true);
 if (!is_array($data)) $data = [];
@@ -382,6 +412,20 @@ try {
             if (!$membership['can_change_info'] && !$isOwner) {
                 groupRespond(403, ['success' => false, 'message' => 'You cannot change group information.']);
             }
+            if (array_key_exists('title', $data)) {
+                $title = trim((string)$data['title']);
+                if ($title === '' || mb_strlen($title) > 128) {
+                    groupRespond(400, ['success' => false, 'message' => 'Group title must contain 1 to 128 characters.']);
+                }
+                $data['title'] = $title;
+            }
+            if (array_key_exists('description', $data)) {
+                $description = trim((string)$data['description']);
+                if (mb_strlen($description) > 255) {
+                    groupRespond(400, ['success' => false, 'message' => 'Group description must be 255 characters or fewer.']);
+                }
+                $data['description'] = $description !== '' ? $description : null;
+            }
             $fields = [];
             $params = [':id' => $groupId];
             foreach (['title','description','photo_url','username','visibility','join_approval_required','slow_mode_seconds','send_text_enabled','send_media_enabled','send_sticker_enabled','send_link_enabled','participants_hidden','is_forum'] as $field) {
@@ -395,6 +439,19 @@ try {
                 $stmt->execute($params);
             }
             groupRespond(200, ['success' => true, 'message' => 'Group updated.']);
+
+        case 'delete':
+            if (!$isOwner) {
+                groupRespond(403, ['success' => false, 'message' => 'Only the group owner can delete this group.']);
+            }
+            $stmt = $db->prepare(
+                'UPDATE chat_groups SET is_deleted = 1 WHERE id = :id AND owner_id = :owner_id AND is_deleted = 0'
+            );
+            $stmt->execute([':id' => $groupId, ':owner_id' => $userId]);
+            if ($stmt->rowCount() !== 1) {
+                groupRespond(404, ['success' => false, 'message' => 'Group not found.']);
+            }
+            groupRespond(200, ['success' => true, 'message' => 'Group deleted.']);
 
         case 'set_theme':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
@@ -466,6 +523,21 @@ try {
             if ($action === 'remove_member' && !$isOwner && !(int)$membership['can_manage_members']) {
                 groupRespond(403, ['success' => false, 'message' => 'You cannot remove members.']);
             }
+            if ($action === 'remove_member' && $targetId !== $userId) {
+                $targetQuery = $db->prepare(
+                    'SELECT role FROM chat_group_members
+                     WHERE group_id = :group_id AND user_id = :target_id AND status = "active"
+                     LIMIT 1'
+                );
+                $targetQuery->execute([':group_id' => $groupId, ':target_id' => $targetId]);
+                $targetRole = $targetQuery->fetchColumn();
+                if ($targetRole === false) {
+                    groupRespond(404, ['success' => false, 'message' => 'Active group member not found.']);
+                }
+                if ($targetRole === 'owner' || ($targetRole === 'admin' && !$isOwner)) {
+                    groupRespond(403, ['success' => false, 'message' => 'You cannot remove this member.']);
+                }
+            }
             if ($targetId === (int)$group['owner_id'] && $targetId !== $userId) {
                 groupRespond(403, ['success' => false, 'message' => 'The owner cannot be removed.']);
             }
@@ -494,11 +566,76 @@ try {
             }
             groupRespond(200, ['success' => true, 'message' => 'Membership updated.']);
 
+        case 'mute_member':
+        case 'unmute_member':
+        case 'kick_member':
+            if (
+                !$membership
+                || (!$isOwner && !(int)$membership['can_manage_members'])
+            ) {
+                groupRespond(403, ['success' => false, 'message' => 'You cannot manage group members.']);
+            }
+            $targetId = filter_var($data['target_user_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$targetId || $targetId === $userId) {
+                groupRespond(400, ['success' => false, 'message' => 'Choose another valid group member.']);
+            }
+            $targetQuery = $db->prepare(
+                'SELECT role FROM chat_group_members
+                 WHERE group_id = :group_id AND user_id = :target_id AND status = "active"
+                 LIMIT 1'
+            );
+            $targetQuery->execute([':group_id' => $groupId, ':target_id' => $targetId]);
+            $targetRole = $targetQuery->fetchColumn();
+            if ($targetRole === false) {
+                groupRespond(404, ['success' => false, 'message' => 'Active group member not found.']);
+            }
+            if ($targetRole === 'owner' || ($targetRole === 'admin' && !$isOwner)) {
+                groupRespond(403, ['success' => false, 'message' => 'You cannot manage this member.']);
+            }
+
+            if ($action === 'mute_member') {
+                $duration = filter_var($data['duration_seconds'] ?? null, FILTER_VALIDATE_INT);
+                $allowedDurations = [0, 3600, 86400, 604800];
+                if ($duration === false || !in_array($duration, $allowedDurations, true)) {
+                    groupRespond(400, ['success' => false, 'message' => 'Choose a supported mute duration.']);
+                }
+                $mutedUntil = $duration === 0
+                    ? '9999-12-31 23:59:59'
+                    : gmdate('Y-m-d H:i:s', time() + $duration);
+                $db->prepare(
+                    'UPDATE chat_group_members SET muted_until = :muted_until
+                     WHERE group_id = :group_id AND user_id = :target_id AND status = "active"'
+                )->execute([
+                    ':muted_until' => $mutedUntil,
+                    ':group_id' => $groupId,
+                    ':target_id' => $targetId,
+                ]);
+                groupRespond(200, ['success' => true, 'message' => 'Member muted.']);
+            }
+
+            if ($action === 'unmute_member') {
+                $db->prepare(
+                    'UPDATE chat_group_members SET muted_until = NULL
+                     WHERE group_id = :group_id AND user_id = :target_id AND status = "active"'
+                )->execute([':group_id' => $groupId, ':target_id' => $targetId]);
+                groupRespond(200, ['success' => true, 'message' => 'Member can send messages again.']);
+            }
+
+            $db->prepare(
+                'UPDATE chat_group_members
+                 SET status = "kicked", left_at = UTC_TIMESTAMP(), muted_until = NULL
+                 WHERE group_id = :group_id AND user_id = :target_id AND status = "active"'
+            )->execute([':group_id' => $groupId, ':target_id' => $targetId]);
+            groupRespond(200, ['success' => true, 'message' => 'Member removed from the group.']);
+
         case 'set_role':
             if (!$isOwner) groupRespond(403, ['success' => false, 'message' => 'Only the owner can change roles.']);
             $targetId = filter_var($data['target_user_id'] ?? null, FILTER_VALIDATE_INT);
             $role = in_array($data['role'] ?? '', ['admin','member'], true) ? $data['role'] : null;
             if (!$targetId || !$role) groupRespond(400, ['success' => false, 'message' => 'Choose a valid member and role.']);
+            if ($targetId === (int)$group['owner_id']) {
+                groupRespond(403, ['success' => false, 'message' => 'The group owner role cannot be changed here.']);
+            }
             $adminDefaults = $role === 'admin';
             $stmt = $db->prepare(
                 'UPDATE chat_group_members SET role = :role,
@@ -529,12 +666,27 @@ try {
         case 'send_message':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
             if (!$membership['can_post_messages']) groupRespond(403, ['success' => false, 'message' => 'Posting is disabled for you.']);
+            if (!empty($membership['muted_until'])) {
+                $utc = new DateTimeZone('UTC');
+                $mutedUntil = DateTimeImmutable::createFromFormat(
+                    'Y-m-d H:i:s',
+                    (string)$membership['muted_until'],
+                    $utc
+                );
+                if ($mutedUntil && $mutedUntil > new DateTimeImmutable('now', $utc)) {
+                    groupRespond(403, ['success' => false, 'message' => 'You are muted and cannot send messages in this group yet.']);
+                }
+            }
             $text = trim((string)($data['content'] ?? ''));
             $replyTo = filter_var($data['reply_to_message_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
             $requestedMessageType = $data['message_type'] ?? 'text';
             $messageType = in_array($requestedMessageType, ['text','image','video','audio','voice','gif','sticker','file','location','contact','poll'], true)
                 ? $requestedMessageType : 'text';
             $gifUpload = $_FILES['gif'] ?? null;
+            $mediaUpload = $_FILES['media'] ?? null;
+            if ($gifUpload !== null && $mediaUpload !== null) {
+                groupRespond(400, ['success' => false, 'message' => 'Send one attachment at a time.']);
+            }
             if ($gifUpload !== null) {
                 $messageType = 'gif';
             }
@@ -605,6 +757,104 @@ try {
                 $mediaName = basename((string)$gifUpload['name']);
                 $mediaMimeType = 'image/gif';
                 $mediaSize = (int)$gifUpload['size'];
+            } elseif ($mediaUpload !== null || in_array($messageType, ['image', 'video', 'file'], true)) {
+                if (!in_array($messageType, ['image', 'video', 'file'], true) || !is_array($mediaUpload)) {
+                    groupRespond(400, ['success' => false, 'message' => 'Select an image, video or supported document to send.']);
+                }
+                if (($mediaUpload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    $uploadError = (int)($mediaUpload['error'] ?? UPLOAD_ERR_NO_FILE);
+                    $message = match ($uploadError) {
+                        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Attachments must be 10 MB or smaller. Check the PHP upload_max_filesize and post_max_size settings.',
+                        UPLOAD_ERR_PARTIAL => 'The upload was interrupted. Try again.',
+                        UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE, UPLOAD_ERR_EXTENSION => 'The server could not save the attachment.',
+                        default => 'No attachment was received.',
+                    };
+                    groupRespond(400, ['success' => false, 'message' => $message]);
+                }
+                if ((int)$mediaUpload['size'] > 10 * 1024 * 1024) {
+                    groupRespond(413, ['success' => false, 'message' => 'Attachments must be 10 MB or smaller.']);
+                }
+
+                $extension = strtolower(pathinfo((string)$mediaUpload['name'], PATHINFO_EXTENSION));
+                $finfo = new finfo(FILEINFO_MIME_TYPE);
+                $detectedMime = $finfo->file((string)$mediaUpload['tmp_name']);
+                $allowedExtensions = [
+                    'image' => ['jpg', 'jpeg', 'png', 'webp'],
+                    'video' => ['mp4', 'mov', 'webm'],
+                    'file' => ['pdf', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'],
+                ];
+                if (!in_array($extension, $allowedExtensions[$messageType], true)) {
+                    groupRespond(400, ['success' => false, 'message' => 'This attachment type is not supported.']);
+                }
+
+                if ($messageType === 'image') {
+                    $imageInfo = @getimagesize((string)$mediaUpload['tmp_name']);
+                    $expectedMime = match ($extension) {
+                        'jpg', 'jpeg' => 'image/jpeg',
+                        'png' => 'image/png',
+                        'webp' => 'image/webp',
+                    };
+                    if (
+                        !$imageInfo
+                        || $detectedMime !== $expectedMime
+                        || ($imageInfo['mime'] ?? null) !== $expectedMime
+                    ) {
+                        groupRespond(400, ['success' => false, 'message' => 'The selected image is invalid or unsupported.']);
+                    }
+                    $uploadFolder = 'messages';
+                } elseif ($messageType === 'video') {
+                    $allowedVideoMimes = [
+                        'mp4' => ['video/mp4', 'application/mp4'],
+                        'mov' => ['video/quicktime'],
+                        'webm' => ['video/webm'],
+                    ];
+                    if (!in_array($detectedMime, $allowedVideoMimes[$extension], true)) {
+                        groupRespond(400, ['success' => false, 'message' => 'The selected video is invalid or unsupported.']);
+                    }
+                    $uploadFolder = 'videos';
+                } else {
+                    $allowedDocumentMimes = [
+                        'pdf' => ['application/pdf'],
+                        'txt' => ['text/plain'],
+                        'csv' => ['text/plain', 'text/csv', 'application/vnd.ms-excel'],
+                        'doc' => ['application/msword', 'application/x-ole-storage'],
+                        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+                        'xls' => ['application/vnd.ms-excel', 'application/x-ole-storage'],
+                        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
+                        'ppt' => ['application/vnd.ms-powerpoint', 'application/x-ole-storage'],
+                        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip'],
+                    ];
+                    if (!in_array($detectedMime, $allowedDocumentMimes[$extension], true)) {
+                        groupRespond(400, ['success' => false, 'message' => 'The selected document is invalid or unsupported.']);
+                    }
+                    $uploadFolder = 'files';
+                }
+
+                $uploadDirectory = dirname(__DIR__) . '/uploads/' . $uploadFolder;
+                if (
+                    !is_dir($uploadDirectory)
+                    && !mkdir($uploadDirectory, 0775, true)
+                    && !is_dir($uploadDirectory)
+                ) {
+                    throw new RuntimeException('Unable to prepare the group attachment directory.');
+                }
+                $filename = 'group_' . $groupId . '_' . bin2hex(random_bytes(12)) . '.' . $extension;
+                $uploadedFilePath = $uploadDirectory . DIRECTORY_SEPARATOR . $filename;
+                if (!move_uploaded_file($mediaUpload['tmp_name'], $uploadedFilePath)) {
+                    $uploadedFilePath = null;
+                    throw new RuntimeException('Unable to save the group attachment.');
+                }
+                $mediaUrl = 'uploads/' . $uploadFolder . '/' . $filename;
+                $mediaName = mb_substr(basename((string)$mediaUpload['name']), 0, 255);
+                $mediaMimeType = $detectedMime;
+                $mediaSize = (int)$mediaUpload['size'];
+                if ($text === '') {
+                    $text = match ($messageType) {
+                        'image' => '📷 [Photo]',
+                        'video' => '🎬 [Video]',
+                        default => '📎 ' . $mediaName,
+                    };
+                }
             }
 
             if ($messageType === 'sticker' && !in_array($text, [
@@ -640,6 +890,9 @@ try {
             $preview = match ($messageType) {
                 'gif' => '🎞️ GIF',
                 'sticker' => '✨ Sticker',
+                'image' => '📷 Photo',
+                'video' => '🎬 Video',
+                'file' => '📎 ' . mb_substr($mediaName ?? 'Document', 0, 245),
                 default => $text !== '' ? mb_substr($text, 0, 255) : strtoupper($messageType),
             };
             $db->prepare(

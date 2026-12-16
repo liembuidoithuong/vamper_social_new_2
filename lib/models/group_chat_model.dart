@@ -65,6 +65,9 @@ class GroupMessageModel {
   final String messageType;
   final String? content;
   final String? mediaUrl;
+  final String? mediaName;
+  final String? mediaMimeType;
+  final int? mediaSize;
   final int? replyToMessageId;
   final bool isEdited;
   final bool isDeleted;
@@ -81,6 +84,9 @@ class GroupMessageModel {
     required this.messageType,
     this.content,
     this.mediaUrl,
+    this.mediaName,
+    this.mediaMimeType,
+    this.mediaSize,
     this.replyToMessageId,
     this.isEdited = false,
     this.isDeleted = false,
@@ -99,6 +105,9 @@ class GroupMessageModel {
       messageType: json['message_type']?.toString() ?? 'text',
       content: json['content']?.toString(),
       mediaUrl: json['media_url']?.toString(),
+      mediaName: json['media_name']?.toString(),
+      mediaMimeType: json['media_mime_type']?.toString(),
+      mediaSize: int.tryParse(json['media_size']?.toString() ?? ''),
       replyToMessageId: int.tryParse(
         json['reply_to_message_id']?.toString() ?? '',
       ),

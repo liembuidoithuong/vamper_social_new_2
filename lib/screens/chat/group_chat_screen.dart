@@ -1,8 +1,11 @@
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../controllers/auth_controller.dart';
@@ -23,6 +26,7 @@ class GroupChatScreen extends StatefulWidget {
 class _GroupChatScreenState extends State<GroupChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final ImagePicker _picker = ImagePicker();
   final AuthController _authController = Get.find<AuthController>();
   late final GroupChatController _controller;
   bool _isStarting = true;
@@ -109,6 +113,161 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         error.toString().replaceFirst('Bad state: ', ''),
         snackPosition: SnackPosition.BOTTOM,
       );
+    }
+  }
+
+  void _showMediaPicker() {
+    Get.bottomSheet(
+      SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Take a photo'),
+                onTap: () {
+                  Get.back();
+                  _pickAndSendImage(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose photo'),
+                onTap: () {
+                  Get.back();
+                  _pickAndSendImage(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.videocam_outlined),
+                title: const Text('Record video'),
+                onTap: () {
+                  Get.back();
+                  _pickAndSendVideo(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.video_library_outlined),
+                title: const Text('Choose video'),
+                onTap: () {
+                  Get.back();
+                  _pickAndSendVideo(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.attach_file_rounded),
+                title: const Text('Choose document'),
+                onTap: () {
+                  Get.back();
+                  _pickAndSendDocument();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndSendImage(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        imageQuality: 75,
+        maxWidth: 2048,
+      );
+      if (file == null || !mounted) return;
+      await _sendMedia(file, 'image');
+    } catch (error) {
+      if (!mounted) return;
+      _showMediaError('Unable to choose image', error);
+    }
+  }
+
+  Future<void> _pickAndSendVideo(ImageSource source) async {
+    try {
+      final file = await _picker.pickVideo(
+        source: source,
+        maxDuration: const Duration(minutes: 2),
+      );
+      if (file == null || !mounted) return;
+      await _sendMedia(file, 'video');
+    } catch (error) {
+      if (!mounted) return;
+      _showMediaError('Unable to choose video', error);
+    }
+  }
+
+  Future<void> _pickAndSendDocument() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const [
+          'pdf',
+          'txt',
+          'csv',
+          'doc',
+          'docx',
+          'xls',
+          'xlsx',
+          'ppt',
+          'pptx',
+        ],
+        withData: true,
+      );
+      if (result == null || !mounted) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('The selected document could not be read.');
+      }
+      await _sendMedia(
+        XFile.fromData(bytes, name: file.name),
+        'file',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _showMediaError('Unable to choose document', error);
+    }
+  }
+
+  Future<void> _sendMedia(XFile file, String messageType) async {
+    final sent = await _controller.sendMediaMessage(
+      groupId: widget.group.id,
+      mediaFile: file,
+      messageType: messageType,
+    );
+    if (mounted && sent) _scrollToBottom();
+  }
+
+  void _showMediaError(String title, Object error) {
+    Get.snackbar(
+      title,
+      error.toString().replaceFirst('Bad state: ', ''),
+      snackPosition: SnackPosition.BOTTOM,
+    );
+  }
+
+  Future<void> _openMedia(String? url) async {
+    if (url == null || url.isEmpty) return;
+    try {
+      final opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        Get.snackbar(
+          'Unable to open attachment',
+          'No app is available to open this file.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
+    } catch (error) {
+      if (mounted) _showMediaError('Unable to open attachment', error);
     }
   }
 
@@ -302,11 +461,16 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             if (_controller.members.isEmpty) {
               return const Center(child: Text('No members found'));
             }
+            final currentUserCanManage =
+                _currentUserCanManageMembers(_controller.members);
             return ListView.builder(
               itemCount: _controller.members.length,
               itemBuilder: (_, index) {
                 final member = _controller.members[index];
                 final name = member['full_name']?.toString() ?? 'Member';
+                final canManageMember =
+                    currentUserCanManage && _canManageMember(member);
+                final muteStatus = _memberMuteStatus(member);
                 return ListTile(
                   leading: CircleAvatar(
                     backgroundColor: AppColors.primary.withValues(alpha: 0.12),
@@ -319,37 +483,16 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     ),
                   ),
                   title: Text(name),
-                  subtitle: Text(member['role']?.toString() ?? 'member'),
-                  trailing: member['role'] == 'member'
-                      ? PopupMenuButton<String>(
-                          onSelected: (value) async {
-                            final userId =
-                                int.tryParse(member['user_id'].toString()) ??
-                                    0;
-                            if (value == 'admin') {
-                              await _controller.setRole(
-                                widget.group.id,
-                                userId,
-                                'admin',
-                              );
-                            } else if (value == 'remove') {
-                              await _controller.removeMember(
-                                widget.group.id,
-                                userId,
-                              );
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'admin',
-                              child: Text('Make admin'),
-                            ),
-                            PopupMenuItem(
-                              value: 'remove',
-                              child: Text('Remove'),
-                            ),
-                          ],
-                        )
+                  subtitle: Text(
+                    muteStatus == null
+                        ? (member['role']?.toString() ?? 'member')
+                        : '${member['role'] ?? 'member'} · $muteStatus',
+                  ),
+                  trailing: canManageMember
+                      ? const Icon(Icons.more_horiz_rounded)
+                      : null,
+                  onTap: canManageMember
+                      ? () => _showMemberActions(member)
                       : null,
                 );
               },
@@ -358,6 +501,177 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         ),
       ),
     );
+  }
+
+  bool _currentUserCanManageMembers(List<Map<String, dynamic>> members) {
+    if (_controller.currentUserId == widget.group.ownerId) return true;
+    for (final member in members) {
+      final memberId = int.tryParse(member['user_id']?.toString() ?? '');
+      final canManage = member['can_manage_members'] == true ||
+          member['can_manage_members']?.toString() == '1';
+      if (memberId == _controller.currentUserId) return canManage;
+    }
+    return false;
+  }
+
+  bool _canManageMember(Map<String, dynamic> member) {
+    final targetId = int.tryParse(member['user_id']?.toString() ?? '');
+    if (targetId == null ||
+        targetId == _controller.currentUserId ||
+        member['role'] == 'owner') {
+      return false;
+    }
+    final isOwner = _controller.currentUserId == widget.group.ownerId;
+    return member['role'] != 'admin' || isOwner;
+  }
+
+  String? _memberMuteStatus(Map<String, dynamic> member) {
+    final rawMutedUntil = member['muted_until']?.toString();
+    if (rawMutedUntil == null || rawMutedUntil.isEmpty) return null;
+    if (rawMutedUntil.startsWith('9999')) return 'Muted permanently';
+    final utcValue = rawMutedUntil.replaceFirst(' ', 'T');
+    final mutedUntil = DateTime.tryParse('${utcValue}Z');
+    if (mutedUntil == null ||
+        !mutedUntil.isAfter(DateTime.now().toUtc())) {
+      return null;
+    }
+    return 'Muted until ${DateFormat('MMM d, HH:mm').format(mutedUntil.toLocal())}';
+  }
+
+  Future<void> _showMemberActions(Map<String, dynamic> member) async {
+    if (!_currentUserCanManageMembers(_controller.members) ||
+        !_canManageMember(member)) {
+      return;
+    }
+    final targetId = int.tryParse(member['user_id']?.toString() ?? '');
+    if (targetId == null) return;
+    final isOwner = _controller.currentUserId == widget.group.ownerId;
+    final isAdmin = member['role'] == 'admin';
+    final muteStatus = _memberMuteStatus(member);
+    final action = await Get.bottomSheet<String>(
+      SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (muteStatus == null)
+                ListTile(
+                  leading: const Icon(Icons.volume_off_outlined),
+                  title: const Text('Mute messages'),
+                  onTap: () => Get.back(result: 'mute'),
+                )
+              else
+                ListTile(
+                  leading: const Icon(Icons.volume_up_outlined),
+                  title: const Text('Unmute messages'),
+                  subtitle: Text(muteStatus),
+                  onTap: () => Get.back(result: 'unmute'),
+                ),
+              if (isOwner)
+                ListTile(
+                  leading: Icon(
+                    isAdmin ? Icons.admin_panel_settings : Icons.shield_outlined,
+                  ),
+                  title: Text(isAdmin ? 'Remove admin role' : 'Make admin'),
+                  onTap: () => Get.back(result: 'role'),
+                ),
+              ListTile(
+                leading: const Icon(Icons.person_remove_outlined, color: Colors.red),
+                title: const Text(
+                  'Kick from group',
+                  style: TextStyle(color: Colors.red),
+                ),
+                onTap: () => Get.back(result: 'kick'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    switch (action) {
+      case 'mute':
+        await _showMuteDurationPicker(targetId);
+      case 'unmute':
+        await _controller.unmuteMember(widget.group.id, targetId);
+      case 'role':
+        await _controller.setRole(
+          widget.group.id,
+          targetId,
+          isAdmin ? 'member' : 'admin',
+        );
+      case 'kick':
+        await _confirmKickMember(targetId, member['full_name']?.toString() ?? 'this member');
+    }
+  }
+
+  Future<void> _showMuteDurationPicker(int targetId) async {
+    final durationSeconds = await Get.bottomSheet<int>(
+      SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.schedule),
+                title: const Text('Mute for 1 hour'),
+                onTap: () => Get.back(result: 3600),
+              ),
+              ListTile(
+                leading: const Icon(Icons.today_outlined),
+                title: const Text('Mute for 24 hours'),
+                onTap: () => Get.back(result: 86400),
+              ),
+              ListTile(
+                leading: const Icon(Icons.date_range_outlined),
+                title: const Text('Mute for 7 days'),
+                onTap: () => Get.back(result: 604800),
+              ),
+              ListTile(
+                leading: const Icon(Icons.block_outlined, color: Colors.red),
+                title: const Text('Mute permanently'),
+                onTap: () => Get.back(result: 0),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (durationSeconds == null) return;
+    await _controller.muteMember(
+      widget.group.id,
+      targetId,
+      durationSeconds,
+    );
+  }
+
+  Future<void> _confirmKickMember(int targetId, String name) async {
+    final confirmed = await Get.defaultDialog<bool>(
+      title: 'Kick member?',
+      middleText: '$name will be removed from this group.',
+      confirm: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.red,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: () => Get.back(result: true),
+        child: const Text('Kick'),
+      ),
+      cancel: TextButton(
+        onPressed: () => Get.back(result: false),
+        child: const Text('Cancel'),
+      ),
+    );
+    if (confirmed != true) return;
+    await _controller.kickMember(widget.group.id, targetId);
   }
 
   Future<void> _showGroupActions() async {
@@ -396,16 +710,69 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       final left = await _controller.leaveGroup(widget.group.id);
       if (left && mounted) Get.back();
     } else if (action == 'invite') {
-      final details = await _controller.getGroup(widget.group.id);
-      final token = details?['invite_link_token']?.toString();
-      if (token != null && token.isNotEmpty) {
-        Get.defaultDialog(
-          title: 'Invite link',
-          middleText: 'Invite token: $token',
-        );
-      }
+      await _showInviteLink();
     } else if (action == 'add') {
       await _addMemberDialog();
+    }
+  }
+
+  Future<void> _showInviteLink() async {
+    try {
+      final details = await _controller.getGroup(widget.group.id);
+      final token = details?['invite_link_token']?.toString();
+      if (token == null || token.isEmpty) {
+        throw StateError('This group does not have an invite code.');
+      }
+
+      if (!mounted) return;
+      await Get.dialog<void>(
+        AlertDialog(
+          title: const Text('Invite link'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Copy this invite code. They can paste it in Join with invite.'),
+              const SizedBox(height: 12),
+              SelectableText(token),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: Get.back,
+              child: const Text('Close'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                try {
+                  await Clipboard.setData(ClipboardData(text: token));
+                  Get.back();
+                  Get.snackbar(
+                    'Copied',
+                    'Invite code copied to clipboard.',
+                    snackPosition: SnackPosition.BOTTOM,
+                  );
+                } catch (error) {
+                  Get.snackbar(
+                    'Unable to copy invite code',
+                    error.toString(),
+                    snackPosition: SnackPosition.BOTTOM,
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Copy invite code'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      Get.snackbar(
+        'Unable to get invite code',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
     }
   }
 
@@ -609,6 +976,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         child: Row(
           children: [
             IconButton(
+              tooltip: 'Attach photo, video or document',
+              onPressed: _showMediaPicker,
+              icon: Icon(Icons.add_circle_outline, color: theme.accentColor),
+            ),
+            IconButton(
               tooltip: 'Choose GIF',
               onPressed: _pickAndSendGif,
               icon: Icon(Icons.gif, color: theme.accentColor, size: 29),
@@ -747,6 +1119,43 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       ),
                     ),
                   )
+                else if (message.messageType == 'image' && mediaUrl != null)
+                  InkWell(
+                    onTap: () => _openMedia(mediaUrl),
+                    borderRadius: BorderRadius.circular(13),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(13),
+                      child: Image.network(
+                        mediaUrl,
+                        width: 240,
+                        height: 200,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox(
+                          width: 220,
+                          height: 120,
+                          child: Center(
+                            child: Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else if (message.messageType == 'video' && mediaUrl != null)
+                  _buildAttachmentTile(
+                    icon: Icons.play_circle_fill_rounded,
+                    title: message.mediaName ?? 'Video',
+                    subtitle: _formatMediaSize(message.mediaSize),
+                    color: theme.accentColor,
+                    onTap: () => _openMedia(mediaUrl),
+                  )
+                else if (message.messageType == 'file' && mediaUrl != null)
+                  _buildAttachmentTile(
+                    icon: Icons.description_outlined,
+                    title: message.mediaName ?? message.content ?? 'Document',
+                    subtitle: _formatMediaSize(message.mediaSize),
+                    color: theme.accentColor,
+                    onTap: () => _openMedia(mediaUrl),
+                  )
                 else
                   Text(
                     message.content ?? message.messageType,
@@ -809,6 +1218,64 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           ),
       ),
     );
+  }
+
+  Widget _buildAttachmentTile({
+    required IconData icon,
+    required String title,
+    required String? subtitle,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: 230,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 32),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (subtitle != null)
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: color.withValues(alpha: 0.75),
+                        fontSize: 11,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Icon(Icons.open_in_new_rounded, color: color, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _formatMediaSize(int? size) {
+    if (size == null || size <= 0) return null;
+    if (size < 1024 * 1024) return '${(size / 1024).ceil()} KB';
+    return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   void _showMessageActions(GroupMessageModel message) {

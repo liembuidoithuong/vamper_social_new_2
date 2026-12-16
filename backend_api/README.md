@@ -23,8 +23,13 @@ foreign-key integrity. The database account needs `CREATE` and `ALTER`
 permissions for additive first-use initialization and the shared theme column.
 Members can select a shared theme; each group's current theme is synchronized
 with message polling. Text messages and built-in stickers are stored as group
-messages, while GIFs are validated and saved under the existing
-`api/uploads/messages` directory with a 10 MB limit.
+messages. GIFs and images are validated and saved under `api/uploads/messages`,
+videos under `api/uploads/videos`, and supported documents under
+`api/uploads/files`; each attachment is limited to 10 MB. Image uploads support
+JPEG, PNG, and WebP; video uploads support MP4, MOV, and WebM; documents support
+PDF, TXT, CSV, DOC/DOCX, XLS/XLSX, and PPT/PPTX. The API directory's
+`.user.ini` and the web server/reverse proxy must allow the configured 10 MB
+upload and 16 MB request body.
 
 Party voice and screen sharing use LiveKit. Configure these variables in the
 PHP-FPM/Apache environment on the API server; do not put the API secret in

@@ -118,6 +118,66 @@ class GroupChatController extends GetxController {
     return Map<String, dynamic>.from(response.data['data'] as Map);
   }
 
+  Future<bool> updateGroupInfo({
+    required int groupId,
+    required String title,
+    required String description,
+  }) async {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'update',
+          'group_id': groupId,
+          'title': title.trim(),
+          'description': description.trim(),
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'The server did not update the group.',
+        );
+      }
+      await fetchGroups();
+      return true;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to edit group',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> deleteGroup(int groupId) async {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {'action': 'delete', 'group_id': groupId},
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'The server did not delete the group.',
+        );
+      }
+      groups.removeWhere((group) => group.id == groupId);
+      if (_activeGroupId == groupId) stopPolling();
+      return true;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to delete group',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return false;
+    }
+  }
+
   Future<void> fetchMembers(int groupId) async {
     final response = await _apiService.post(
       ApiConstants.groupChat,
@@ -246,6 +306,51 @@ class GroupChatController extends GetxController {
     }
   }
 
+  Future<bool> sendMediaMessage({
+    required int groupId,
+    required XFile mediaFile,
+    required String messageType,
+  }) async {
+    const maxSizeBytes = 10 * 1024 * 1024;
+    if (!const {'image', 'video', 'file'}.contains(messageType)) {
+      throw ArgumentError.value(messageType, 'messageType');
+    }
+
+    try {
+      final bytes = await mediaFile.readAsBytes();
+      if (bytes.isEmpty) {
+        throw StateError('The selected file could not be read.');
+      }
+      if (bytes.length > maxSizeBytes) {
+        throw StateError('Files must be 10 MB or smaller.');
+      }
+
+      final content = switch (messageType) {
+        'image' => '📷 [Photo]',
+        'video' => '🎬 [Video]',
+        _ => '📎 ${mediaFile.name}',
+      };
+      final formData = dio.FormData.fromMap({
+        'action': 'send_message',
+        'group_id': groupId,
+        'message_type': messageType,
+        'content': content,
+        'media': dio.MultipartFile.fromBytes(
+          bytes,
+          filename: mediaFile.name,
+        ),
+      });
+      return _sendMessagePayload(groupId, formData);
+    } catch (error) {
+      Get.snackbar(
+        'Unable to send ${messageType == 'file' ? 'file' : messageType}',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+  }
+
   Future<bool> _sendMessagePayload(int groupId, dynamic payload) async {
     isSending.value = true;
     try {
@@ -265,9 +370,15 @@ class GroupChatController extends GetxController {
       );
       return false;
     } catch (error) {
+      final responseData =
+          error is dio.DioException ? error.response?.data : null;
+      final responseMessage = responseData is Map
+          ? responseData['message']?.toString()
+          : null;
       Get.snackbar(
         'Unable to send',
-        error.toString().replaceFirst('Bad state: ', ''),
+        responseMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
         snackPosition: SnackPosition.BOTTOM,
       );
       return false;
@@ -392,16 +503,29 @@ class GroupChatController extends GetxController {
   }
 
   Future<bool> leaveGroup(int groupId) async {
-    final response = await _apiService.post(
-      ApiConstants.groupChat,
-      data: {'action': 'leave', 'group_id': groupId},
-    );
-    if (response.data['success'] == true) {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {'action': 'leave', 'group_id': groupId},
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'The server did not remove you from the group.',
+        );
+      }
       stopPolling();
       await fetchGroups();
       return true;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to leave group',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return false;
     }
-    return false;
   }
 
   Future<bool> addMember(int groupId, int targetUserId) async {
@@ -418,6 +542,74 @@ class GroupChatController extends GetxController {
       return true;
     }
     return false;
+  }
+
+  Future<bool> muteMember(
+    int groupId,
+    int targetUserId,
+    int durationSeconds,
+  ) {
+    return _submitMemberAction(
+      groupId: groupId,
+      targetUserId: targetUserId,
+      action: 'mute_member',
+      durationSeconds: durationSeconds,
+      failureTitle: 'Unable to mute member',
+    );
+  }
+
+  Future<bool> unmuteMember(int groupId, int targetUserId) {
+    return _submitMemberAction(
+      groupId: groupId,
+      targetUserId: targetUserId,
+      action: 'unmute_member',
+      failureTitle: 'Unable to unmute member',
+    );
+  }
+
+  Future<bool> kickMember(int groupId, int targetUserId) {
+    return _submitMemberAction(
+      groupId: groupId,
+      targetUserId: targetUserId,
+      action: 'kick_member',
+      failureTitle: 'Unable to remove member',
+    );
+  }
+
+  Future<bool> _submitMemberAction({
+    required int groupId,
+    required int targetUserId,
+    required String action,
+    required String failureTitle,
+    int? durationSeconds,
+  }) async {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': action,
+          'group_id': groupId,
+          'target_user_id': targetUserId,
+          if (durationSeconds != null) 'duration_seconds': durationSeconds,
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'The server rejected this member action.',
+        );
+      }
+      await fetchMembers(groupId);
+      return true;
+    } catch (error) {
+      Get.snackbar(
+        failureTitle,
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return false;
+    }
   }
 
   Future<Map<String, dynamic>?> joinWithInvite(String inviteToken) async {

@@ -109,6 +109,7 @@ class GroupConversationsScreen extends StatelessWidget {
                     () => GroupChatScreen(group: group),
                     transition: Transition.noTransition,
                   ),
+                  onLongPress: () => _showGroupActions(group, controller),
                   child: Container(
                       padding: const EdgeInsets.all(13),
                       decoration: BoxDecoration(
@@ -262,6 +263,182 @@ class GroupConversationsScreen extends StatelessWidget {
       Get.to(
         () => GroupChatScreen(group: group),
         transition: Transition.noTransition,
+      );
+    }
+  }
+
+  Future<void> _showGroupActions(
+    GroupChatModel group,
+    GroupChatController controller,
+  ) async {
+    final isOwner = group.ownerId == controller.currentUserId;
+
+    final action = await Get.bottomSheet<String>(
+      SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: isOwner
+                ? [
+                    ListTile(
+                      leading: const Icon(Icons.edit_outlined),
+                      title: const Text('Edit group'),
+                      onTap: () => Get.back(result: 'edit'),
+                    ),
+                    ListTile(
+                      leading: const Icon(
+                        Icons.delete_outline,
+                        color: Colors.red,
+                      ),
+                      title: const Text(
+                        'Delete group',
+                        style: TextStyle(color: Colors.red),
+                      ),
+                      onTap: () => Get.back(result: 'delete'),
+                    ),
+                  ]
+                : [
+                    ListTile(
+                      leading: const Icon(Icons.logout_rounded),
+                      title: const Text('Leave group'),
+                      onTap: () => Get.back(result: 'leave'),
+                    ),
+                  ],
+          ),
+        ),
+      ),
+    );
+
+    if (action == 'edit') {
+      await _editGroup(group, controller);
+    } else if (action == 'delete') {
+      await _confirmDeleteGroup(group, controller);
+    } else if (action == 'leave') {
+      await _confirmLeaveGroup(group, controller);
+    }
+  }
+
+  Future<void> _confirmLeaveGroup(
+    GroupChatModel group,
+    GroupChatController controller,
+  ) async {
+    final confirmed = await Get.defaultDialog<bool>(
+      title: 'Leave group?',
+      middleText:
+          'You will leave “${group.title}” and stop receiving its messages.',
+      confirm: ElevatedButton(
+        onPressed: () => Get.back(result: true),
+        child: const Text('Leave'),
+      ),
+      cancel: TextButton(
+        onPressed: () => Get.back(result: false),
+        child: const Text('Cancel'),
+      ),
+    );
+    if (confirmed != true) return;
+
+    final left = await controller.leaveGroup(group.id);
+    if (left) {
+      Get.snackbar(
+        'You left the group',
+        group.title,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  Future<void> _editGroup(
+    GroupChatModel group,
+    GroupChatController controller,
+  ) async {
+    final titleController = TextEditingController(text: group.title);
+    final descriptionController = TextEditingController(
+      text: group.description ?? '',
+    );
+    final confirmed = await Get.defaultDialog<bool>(
+      title: 'Edit group',
+      content: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleController,
+              maxLength: 128,
+              decoration: const InputDecoration(labelText: 'Group name'),
+            ),
+            TextField(
+              controller: descriptionController,
+              maxLength: 255,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'Description'),
+            ),
+          ],
+        ),
+      ),
+      confirm: ElevatedButton(
+        onPressed: () => Get.back(result: true),
+        child: const Text('Save'),
+      ),
+      cancel: TextButton(
+        onPressed: () => Get.back(result: false),
+        child: const Text('Cancel'),
+      ),
+    );
+    final title = titleController.text.trim();
+    final description = descriptionController.text.trim();
+    titleController.dispose();
+    descriptionController.dispose();
+
+    if (confirmed != true) return;
+    if (title.isEmpty) {
+      Get.snackbar(
+        'Unable to edit group',
+        'Enter a group name.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    await controller.updateGroupInfo(
+      groupId: group.id,
+      title: title,
+      description: description,
+    );
+  }
+
+  Future<void> _confirmDeleteGroup(
+    GroupChatModel group,
+    GroupChatController controller,
+  ) async {
+    final confirmed = await Get.defaultDialog<bool>(
+      title: 'Delete group?',
+      middleText:
+          '“${group.title}” will be removed from all members’ group lists.',
+      confirm: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.red,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: () => Get.back(result: true),
+        child: const Text('Delete'),
+      ),
+      cancel: TextButton(
+        onPressed: () => Get.back(result: false),
+        child: const Text('Cancel'),
+      ),
+    );
+    if (confirmed != true) return;
+
+    final deleted = await controller.deleteGroup(group.id);
+    if (deleted) {
+      Get.snackbar(
+        'Group deleted',
+        'The group is no longer available to its members.',
+        snackPosition: SnackPosition.BOTTOM,
       );
     }
   }

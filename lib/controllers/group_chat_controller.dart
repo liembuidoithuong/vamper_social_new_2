@@ -296,7 +296,7 @@ class GroupChatController extends GetxController {
     return false;
   }
 
-  Future<Map<String, dynamic>? joinWithInvite(String inviteToken) async {
+  Future<Map<String, dynamic>?> joinWithInvite(String inviteToken) async {
     if (inviteToken.isEmpty) return null;
     final response = await _apiService.post(
       ApiConstants.groupChat,

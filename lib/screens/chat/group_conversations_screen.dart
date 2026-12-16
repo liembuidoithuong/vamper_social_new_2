@@ -194,7 +194,6 @@ class GroupConversationsScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
               );
             },
           ),

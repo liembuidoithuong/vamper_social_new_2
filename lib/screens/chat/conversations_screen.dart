@@ -157,12 +157,16 @@ class ConversationsScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        '${conversation.partnerName}, ${conversation.partnerAge}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                          color: AppColors.textPrimary,
+                      Flexible(
+                        child: Text(
+                          '${conversation.partnerName}, ${conversation.partnerAge}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: AppColors.textPrimary,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 4),

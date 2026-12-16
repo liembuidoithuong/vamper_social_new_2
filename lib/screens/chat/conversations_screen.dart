@@ -32,7 +32,10 @@ class ConversationsScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.groups, color: AppColors.textPrimary),
             tooltip: 'Group chats',
-            onPressed: () => Get.to(() => const GroupConversationsScreen()),
+            onPressed: () => Get.to(
+              () => const GroupConversationsScreen(),
+              transition: Transition.noTransition,
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.refresh, color: AppColors.textPrimary),

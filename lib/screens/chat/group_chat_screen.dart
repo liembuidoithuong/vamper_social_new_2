@@ -10,7 +10,6 @@ import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_sticker.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
-import '../../widgets/entry_motion.dart';
 
 class GroupChatScreen extends StatefulWidget {
   final GroupChatModel group;
@@ -663,12 +662,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final mediaUrl = _authController.getFullImageUrl(message.mediaUrl);
     final sticker = message.messageType == 'sticker';
 
-    return EntryMotion(
-      key: ValueKey(message.id),
-      duration: const Duration(milliseconds: 260),
-      child: Align(
-        alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-        child: GestureDetector(
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
           onLongPress: () => _showMessageActions(message),
           child: Container(
             constraints: BoxConstraints(
@@ -805,7 +801,6 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               ],
             ),
           ),
-        ),
       ),
     );
   }

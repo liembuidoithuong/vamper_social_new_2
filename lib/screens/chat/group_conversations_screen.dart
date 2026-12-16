@@ -5,7 +5,6 @@ import '../../app/theme/app_colors.dart';
 import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
-import '../../widgets/entry_motion.dart';
 import 'group_chat_screen.dart';
 
 class GroupConversationsScreen extends StatelessWidget {
@@ -101,18 +100,16 @@ class GroupConversationsScreen extends StatelessWidget {
             itemBuilder: (_, index) {
               final group = controller.groups[index];
               final theme = chatThemeForId(group.chatThemeId);
-              return EntryMotion(
-                key: ValueKey(group.id),
-                delay: Duration(
-                  milliseconds: (index * 28).clamp(0, 420).toInt(),
-                ),
-                child: Material(
-                  color: Colors.white,
+              return Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
                   borderRadius: BorderRadius.circular(20),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => Get.to(() => GroupChatScreen(group: group)),
-                    child: Container(
+                  onTap: () => Get.to(
+                    () => GroupChatScreen(group: group),
+                    transition: Transition.noTransition,
+                  ),
+                  child: Container(
                       padding: const EdgeInsets.all(13),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(20),
@@ -263,7 +260,10 @@ class GroupConversationsScreen extends StatelessWidget {
       description: description,
     );
     if (group != null) {
-      Get.to(() => GroupChatScreen(group: group));
+      Get.to(
+        () => GroupChatScreen(group: group),
+        transition: Transition.noTransition,
+      );
     }
   }
 

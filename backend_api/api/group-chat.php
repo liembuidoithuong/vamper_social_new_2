@@ -651,6 +651,14 @@ try {
     }
 } catch (Throwable $error) {
     if ($db->inTransaction()) $db->rollBack();
-    error_log('Group chat API error: ' . $error->getMessage());
-    groupRespond(500, ['success' => false, 'message' => 'Unable to process the group request.']);
+    $requestId = bin2hex(random_bytes(8));
+    error_log(
+        'Group chat API error [' . $requestId . '] action=' . $action . ': '
+        . $error->getMessage()
+    );
+    groupRespond(500, [
+        'success' => false,
+        'message' => 'Unable to process the group request. Reference: ' . $requestId,
+        'request_id' => $requestId,
+    ]);
 }

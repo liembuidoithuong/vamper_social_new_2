@@ -12,6 +12,10 @@ The authenticated Flutter app calls `group-chat.php` through the
 `get`, `update`, `join`, `leave`, `add_member`, `remove_member`, `set_role`,
 `members`, `send_message`, `sync`, `mark_read`, `react`, `edit_message`,
 `delete_message`, `pin_message`, and `unpin_message`.
+If a group request returns HTTP 500, its response includes a `Reference` ID;
+find the matching `Group chat API error [ID]` entry in the PHP/Apache error log
+for the server-side exception. The response intentionally does not expose SQL
+or filesystem details to clients.
 
 The API also initializes the tables automatically on first use, but the SQL
 migration is recommended for an explicit schema deployment and for MySQL

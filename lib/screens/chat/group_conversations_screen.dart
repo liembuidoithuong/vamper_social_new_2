@@ -126,12 +126,26 @@ class GroupConversationsScreen extends StatelessWidget {
         child: const Text('Cancel'),
       ),
     );
-    if (created != true) return;
+    if (created != true) {
+      titleController.dispose();
+      descriptionController.dispose();
+      return;
+    }
     final title = titleController.text.trim();
-    if (title.isEmpty) return;
+    final description = descriptionController.text.trim();
+    titleController.dispose();
+    descriptionController.dispose();
+    if (title.isEmpty) {
+      Get.snackbar(
+        'Unable to create group',
+        'Enter a group name.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
     final group = await controller.createGroup(
       title: title,
-      description: descriptionController.text.trim(),
+      description: description,
     );
     if (group != null) {
       Get.to(() => GroupChatScreen(group: group));

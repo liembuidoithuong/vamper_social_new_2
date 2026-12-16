@@ -53,6 +53,13 @@ class GroupChatController extends GetxController {
             )
             .toList();
       }
+    } catch (error) {
+      Get.snackbar(
+        'Unable to load groups',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
     } finally {
       isLoading.value = false;
     }
@@ -62,20 +69,37 @@ class GroupChatController extends GetxController {
     required String title,
     String? description,
   }) async {
-    final response = await _apiService.post(
-      ApiConstants.groupChat,
-      data: {
-        'action': 'create',
-        'title': title,
-        'description': description ?? '',
-        'visibility': 'private',
-      },
-    );
-    if (response.data['success'] != true) return null;
-    await fetchGroups();
-    return GroupChatModel.fromJson(
-      Map<String, dynamic>.from(response.data['data'] as Map),
-    );
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'create',
+          'title': title,
+          'description': description ?? '',
+          'visibility': 'private',
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'The server did not create the group.',
+        );
+      }
+
+      final group = GroupChatModel.fromJson(
+        Map<String, dynamic>.from(response.data['data'] as Map),
+      );
+      groups.insert(0, group);
+      return group;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to create group',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>?> getGroup(int groupId) async {

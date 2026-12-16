@@ -5,12 +5,12 @@
 Import `../add_telegram_group_chat.sql` once after the existing
 `vamper_social.sql` dump. The migration creates group metadata, members,
 roles, messages, reactions, read receipts, invites, join requests, pinned
-messages, moderation events, topics, and polls.
+messages, moderation events, topics, polls, and a shared group chat theme.
 
 The authenticated Flutter app calls `group-chat.php` through the
 `ApiConstants.groupChat` endpoint. Supported actions include `create`, `list`,
 `get`, `update`, `join`, `leave`, `add_member`, `remove_member`, `set_role`,
-`members`, `send_message`, `sync`, `mark_read`, `react`, `edit_message`,
+`members`, `set_theme`, `send_message`, `sync`, `mark_read`, `react`, `edit_message`,
 `delete_message`, `pin_message`, and `unpin_message`.
 If a group request returns HTTP 500, its response includes a sanitized
 SQLSTATE/driver diagnostic code and a `Reference` ID. For full server-side
@@ -19,10 +19,12 @@ error log. The response does not expose SQL statements or filesystem details.
 
 The API also initializes the tables automatically on first use, but the SQL
 migration is recommended for an explicit schema deployment and for MySQL
-foreign-key integrity. The database account needs `CREATE` permission for
-additive first-use initialization. Group media uploads should use the existing
-authenticated media upload limits; direct group media implementation should not
-store files outside the API upload directories.
+foreign-key integrity. The database account needs `CREATE` and `ALTER`
+permissions for additive first-use initialization and the shared theme column.
+Members can select a shared theme; each group's current theme is synchronized
+with message polling. Text messages and built-in stickers are stored as group
+messages, while GIFs are validated and saved under the existing
+`api/uploads/messages` directory with a 10 MB limit.
 
 Party voice and screen sharing use LiveKit. Configure these variables in the
 PHP-FPM/Apache environment on the API server; do not put the API secret in

@@ -10,6 +10,11 @@ function groupRespond(int $status, array $body): void
     exit();
 }
 
+function groupChatThemeIds(): array
+{
+    return ['classic', 'ocean', 'sunset', 'love', 'midnight', 'forest', 'lavender'];
+}
+
 function ensureGroupChatSchema(PDO $db): void
 {
     $db->exec("CREATE TABLE IF NOT EXISTS chat_groups (
@@ -21,6 +26,7 @@ function ensureGroupChatSchema(PDO $db): void
         username VARCHAR(64) NULL,
         type ENUM('private','public','channel') NOT NULL DEFAULT 'private',
         visibility ENUM('private','link','public') NOT NULL DEFAULT 'private',
+        chat_theme_id VARCHAR(32) NOT NULL DEFAULT 'classic',
         invite_link_token CHAR(32) NULL,
         join_approval_required TINYINT(1) NOT NULL DEFAULT 0,
         slow_mode_seconds INT UNSIGNED NOT NULL DEFAULT 0,
@@ -42,6 +48,21 @@ function ensureGroupChatSchema(PDO $db): void
         KEY idx_chat_groups_owner (owner_id),
         KEY idx_chat_groups_last_message (last_message_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $themeColumn = $db->query("SHOW COLUMNS FROM chat_groups LIKE 'chat_theme_id'");
+    if (!$themeColumn->fetch(PDO::FETCH_ASSOC)) {
+        try {
+            $db->exec(
+                "ALTER TABLE chat_groups
+                 ADD COLUMN chat_theme_id VARCHAR(32) NOT NULL DEFAULT 'classic' AFTER visibility"
+            );
+        } catch (PDOException $error) {
+            $themeColumn = $db->query("SHOW COLUMNS FROM chat_groups LIKE 'chat_theme_id'");
+            if (!$themeColumn->fetch(PDO::FETCH_ASSOC)) {
+                throw $error;
+            }
+        }
+    }
 
     $db->exec("CREATE TABLE IF NOT EXISTS chat_group_members (
         group_id BIGINT UNSIGNED NOT NULL,
@@ -242,11 +263,14 @@ $database = new Database();
 $db = $database->getConnection();
 $userId = authenticateApiUser($db);
 
-$raw = file_get_contents('php://input');
-$data = json_decode($raw, true);
+$contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+$isMultipart = str_starts_with($contentType, 'multipart/form-data');
+$raw = $isMultipart ? null : file_get_contents('php://input');
+$data = $isMultipart ? $_POST : json_decode((string)$raw, true);
 if (!is_array($data)) $data = [];
 $action = trim((string)($data['action'] ?? ''));
 $groupId = filter_var($data['group_id'] ?? null, FILTER_VALIDATE_INT);
+$uploadedFilePath = null;
 
 try {
     ensureGroupChatSchema($db);
@@ -337,6 +361,7 @@ try {
                     'description' => $description,
                     'type' => $type,
                     'visibility' => $visibility,
+                    'chat_theme_id' => 'classic',
                     'invite_token' => $inviteToken,
                 ],
             ]);
@@ -370,6 +395,16 @@ try {
                 $stmt->execute($params);
             }
             groupRespond(200, ['success' => true, 'message' => 'Group updated.']);
+
+        case 'set_theme':
+            if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
+            $themeId = $data['chat_theme_id'] ?? null;
+            if (!is_string($themeId) || !in_array($themeId, groupChatThemeIds(), true)) {
+                groupRespond(400, ['success' => false, 'message' => 'Choose a valid group theme.']);
+            }
+            $db->prepare('UPDATE chat_groups SET chat_theme_id = :theme_id WHERE id = :group_id')
+               ->execute([':theme_id' => $themeId, ':group_id' => $groupId]);
+            groupRespond(200, ['success' => true, 'chat_theme_id' => $themeId]);
 
         case 'join':
             $token = trim((string)($data['invite_token'] ?? ''));
@@ -496,30 +531,117 @@ try {
             if (!$membership['can_post_messages']) groupRespond(403, ['success' => false, 'message' => 'Posting is disabled for you.']);
             $text = trim((string)($data['content'] ?? ''));
             $replyTo = filter_var($data['reply_to_message_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
-            $messageType = in_array($data['message_type'] ?? 'text', ['text','image','video','audio','voice','gif','sticker','file','location','contact','poll'], true)
-                ? $data['message_type'] : 'text';
-            if ($text === '' && empty($data['media_url'])) {
-                groupRespond(400, ['success' => false, 'message' => 'Message content is required.']);
+            $requestedMessageType = $data['message_type'] ?? 'text';
+            $messageType = in_array($requestedMessageType, ['text','image','video','audio','voice','gif','sticker','file','location','contact','poll'], true)
+                ? $requestedMessageType : 'text';
+            $gifUpload = $_FILES['gif'] ?? null;
+            if ($gifUpload !== null) {
+                $messageType = 'gif';
             }
             if (mb_strlen($text) > 10000) {
                 groupRespond(400, ['success' => false, 'message' => 'Message is too long.']);
             }
+            if ($messageType === 'text' && !(int)$group['send_text_enabled']) {
+                groupRespond(403, ['success' => false, 'message' => 'Text messages are disabled in this group.']);
+            }
+            if (
+                in_array($messageType, ['image','video','audio','voice','gif','file'], true)
+                && (!(int)$group['send_media_enabled'] || !(int)$membership['can_send_media'])
+            ) {
+                groupRespond(403, ['success' => false, 'message' => 'Media messages are disabled for this group or member.']);
+            }
+            if (
+                $messageType === 'sticker'
+                && (!(int)$group['send_sticker_enabled'] || !(int)$membership['can_send_media'])
+            ) {
+                groupRespond(403, ['success' => false, 'message' => 'Stickers are disabled for this group or member.']);
+            }
+            $mediaUrl = isset($data['media_url'])
+                ? mb_substr((string)$data['media_url'], 0, 255)
+                : null;
+            $mediaName = null;
+            $mediaMimeType = null;
+            $mediaSize = null;
+
+            if ($gifUpload !== null || $messageType === 'gif') {
+                if (!is_array($gifUpload)) {
+                    groupRespond(400, ['success' => false, 'message' => 'Select a GIF to send.']);
+                }
+                if (($gifUpload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    $uploadError = (int)($gifUpload['error'] ?? UPLOAD_ERR_NO_FILE);
+                    $message = match ($uploadError) {
+                        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'GIF files must be 10 MB or smaller.',
+                        UPLOAD_ERR_PARTIAL => 'The GIF upload was interrupted. Try again.',
+                        UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE, UPLOAD_ERR_EXTENSION => 'The server could not save the GIF.',
+                        default => 'No GIF file was received.',
+                    };
+                    groupRespond(400, ['success' => false, 'message' => $message]);
+                }
+                if ((int)$gifUpload['size'] > 10 * 1024 * 1024) {
+                    groupRespond(413, ['success' => false, 'message' => 'GIF files must be 10 MB or smaller.']);
+                }
+                $extension = strtolower(pathinfo((string)$gifUpload['name'], PATHINFO_EXTENSION));
+                $signature = file_get_contents($gifUpload['tmp_name'], false, null, 0, 6);
+                if ($extension !== 'gif' || !in_array($signature, ['GIF87a', 'GIF89a'], true)) {
+                    groupRespond(400, ['success' => false, 'message' => 'The selected file is not a valid GIF.']);
+                }
+
+                $uploadDirectory = dirname(__DIR__) . '/uploads/messages';
+                if (
+                    !is_dir($uploadDirectory)
+                    && !mkdir($uploadDirectory, 0775, true)
+                    && !is_dir($uploadDirectory)
+                ) {
+                    throw new RuntimeException('Unable to prepare the group GIF upload directory.');
+                }
+                $filename = 'group_' . $groupId . '_' . bin2hex(random_bytes(12)) . '.gif';
+                $uploadedFilePath = $uploadDirectory . DIRECTORY_SEPARATOR . $filename;
+                if (!move_uploaded_file($gifUpload['tmp_name'], $uploadedFilePath)) {
+                    $uploadedFilePath = null;
+                    throw new RuntimeException('Unable to save the uploaded group GIF.');
+                }
+                $messageType = 'gif';
+                $mediaUrl = 'uploads/messages/' . $filename;
+                $mediaName = basename((string)$gifUpload['name']);
+                $mediaMimeType = 'image/gif';
+                $mediaSize = (int)$gifUpload['size'];
+            }
+
+            if ($messageType === 'sticker' && !in_array($text, [
+                'love_heart', 'heart_eyes', 'hug', 'kiss', 'rose', 'celebration',
+                'sparkle', 'unicorn', 'crown', 'fire', 'teddy_bear', 'laugh',
+                'wow', 'thumbs_up', 'please', 'cool', 'sleepy', 'cat_love',
+            ], true)) {
+                groupRespond(400, ['success' => false, 'message' => 'Choose a valid Vamper sticker.']);
+            }
+            if ($text === '' && $mediaUrl === null) {
+                groupRespond(400, ['success' => false, 'message' => 'Message content is required.']);
+            }
             $db->beginTransaction();
             $stmt = $db->prepare(
                 'INSERT INTO chat_group_messages
-                 (group_id, sender_id, message_type, content, media_url, reply_to_message_id)
-                 VALUES (:group_id, :sender_id, :message_type, :content, :media_url, :reply_to)'
+                 (group_id, sender_id, message_type, content, media_url, media_name,
+                  media_mime_type, media_size, reply_to_message_id)
+                 VALUES (:group_id, :sender_id, :message_type, :content, :media_url, :media_name,
+                         :media_mime_type, :media_size, :reply_to)'
             );
             $stmt->execute([
                 ':group_id' => $groupId,
                 ':sender_id' => $membership['is_anonymous'] ? null : $userId,
                 ':message_type' => $messageType,
                 ':content' => $text !== '' ? $text : null,
-                ':media_url' => isset($data['media_url']) ? mb_substr((string)$data['media_url'], 0, 255) : null,
+                ':media_url' => $mediaUrl,
+                ':media_name' => $mediaName,
+                ':media_mime_type' => $mediaMimeType,
+                ':media_size' => $mediaSize,
                 ':reply_to' => $replyTo,
             ]);
             $messageId = (int)$db->lastInsertId();
-            $preview = $text !== '' ? mb_substr($text, 0, 255) : strtoupper($messageType);
+            $preview = match ($messageType) {
+                'gif' => '🎞️ GIF',
+                'sticker' => '✨ Sticker',
+                default => $text !== '' ? mb_substr($text, 0, 255) : strtoupper($messageType),
+            };
             $db->prepare(
                 'UPDATE chat_groups SET last_message_id = :message_id, last_message_preview = :preview,
                  last_message_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP() WHERE id = :group_id'
@@ -529,6 +651,7 @@ try {
                  WHERE group_id = :group_id AND user_id = :user_id'
             )->execute([':message_id' => $messageId, ':group_id' => $groupId, ':user_id' => $userId]);
             $db->commit();
+            $uploadedFilePath = null;
             groupRespond(200, ['success' => true, 'data' => ['id' => $messageId, 'group_id' => $groupId]]);
 
         case 'sync':
@@ -544,7 +667,11 @@ try {
                  ORDER BY m.id ASC LIMIT 100'
             );
             $stmt->execute([':group_id' => $groupId, ':after_id' => $afterId]);
-            groupRespond(200, ['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+            groupRespond(200, [
+                'success' => true,
+                'data' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+                'chat_theme_id' => $group['chat_theme_id'] ?? 'classic',
+            ]);
 
         case 'mark_read':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
@@ -653,6 +780,9 @@ try {
     }
 } catch (Throwable $error) {
     if ($db->inTransaction()) $db->rollBack();
+    if ($uploadedFilePath !== null && is_file($uploadedFilePath) && !unlink($uploadedFilePath)) {
+        error_log('Unable to remove failed group upload: ' . $uploadedFilePath);
+    }
     $requestId = bin2hex(random_bytes(8));
     $diagnosticCode = $error instanceof PDOException
         ? 'SQLSTATE ' . (string)($error->errorInfo[0] ?? $error->getCode())

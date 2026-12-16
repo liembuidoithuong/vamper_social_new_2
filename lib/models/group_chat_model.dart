@@ -6,6 +6,7 @@ class GroupChatModel {
   final String? photoUrl;
   final String type;
   final String visibility;
+  final String chatThemeId;
   final String? inviteToken;
   final int memberCount;
   final int unreadCount;
@@ -21,6 +22,7 @@ class GroupChatModel {
     this.photoUrl,
     required this.type,
     required this.visibility,
+    this.chatThemeId = 'classic',
     this.inviteToken,
     this.memberCount = 0,
     this.unreadCount = 0,
@@ -38,6 +40,7 @@ class GroupChatModel {
       photoUrl: json['photo_url']?.toString(),
       type: json['type']?.toString() ?? 'private',
       visibility: json['visibility']?.toString() ?? 'private',
+      chatThemeId: json['chat_theme_id']?.toString() ?? 'classic',
       inviteToken: json['invite_token']?.toString(),
       memberCount: int.tryParse(json['member_count']?.toString() ?? '') ?? 0,
       unreadCount: int.tryParse(json['unread_count']?.toString() ?? '') ?? 0,

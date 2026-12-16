@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS `chat_groups` (
   `username` VARCHAR(64) NULL,
   `type` ENUM('private','public','channel') NOT NULL DEFAULT 'private',
   `visibility` ENUM('private','link','public') NOT NULL DEFAULT 'private',
+  `chat_theme_id` VARCHAR(32) NOT NULL DEFAULT 'classic',
   `invite_link_token` CHAR(32) NULL,
   `join_approval_required` TINYINT(1) NOT NULL DEFAULT 0,
   `slow_mode_seconds` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -309,5 +310,21 @@ CREATE TABLE IF NOT EXISTS `chat_group_poll_votes` (
   CONSTRAINT `fk_group_poll_votes_user`
     FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @group_theme_column_exists = (
+  SELECT COUNT(*)
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'chat_groups'
+    AND column_name = 'chat_theme_id'
+);
+SET @group_theme_migration = IF(
+  @group_theme_column_exists = 0,
+  'ALTER TABLE `chat_groups` ADD COLUMN `chat_theme_id` VARCHAR(32) NOT NULL DEFAULT ''classic'' AFTER `visibility`',
+  'SELECT 1'
+);
+PREPARE group_theme_migration_stmt FROM @group_theme_migration;
+EXECUTE group_theme_migration_stmt;
+DEALLOCATE PREPARE group_theme_migration_stmt;
 
 COMMIT;

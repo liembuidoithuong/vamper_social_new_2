@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:cross_file/cross_file.dart';
+import 'package:dio/dio.dart' as dio;
 import 'package:get/get.dart';
 
 import '../core/constants/api_constants.dart';
+import '../models/chat_theme.dart';
 import '../models/group_chat_model.dart';
 import '../services/api_service.dart';
 import 'auth_controller.dart';
@@ -17,6 +20,7 @@ class GroupChatController extends GetxController {
       <Map<String, dynamic>>[].obs;
   final RxBool isLoading = false.obs;
   final RxBool isSending = false.obs;
+  final RxString activeThemeId = 'classic'.obs;
 
   int get currentUserId =>
       int.tryParse(_authController.currentUser.value?.id ?? '') ?? 0;
@@ -123,10 +127,11 @@ class GroupChatController extends GetxController {
     }
   }
 
-  void startPolling(int groupId) {
+  void startPolling(int groupId, {String initialThemeId = 'classic'}) {
     stopPolling();
     _activeGroupId = groupId;
     _lastMessageId = 0;
+    activeThemeId.value = chatThemeForId(initialThemeId).id;
     messages.clear();
     fetchMessages(groupId);
     fetchMembers(groupId);
@@ -153,6 +158,10 @@ class GroupChatController extends GetxController {
         },
       );
       if (response.data['success'] == true) {
+        final themeId = response.data['chat_theme_id']?.toString();
+        if (themeId != null) {
+          activeThemeId.value = chatThemeForId(themeId).id;
+        }
         final items = (response.data['data'] as List? ?? const []);
         for (final item in items) {
           final message = GroupMessageModel.fromJson(
@@ -170,6 +179,14 @@ class GroupChatController extends GetxController {
           await markRead(groupId, messages.last.id);
         }
       }
+    } catch (error) {
+      if (!silent) {
+        Get.snackbar(
+          'Unable to load messages',
+          error.toString().replaceFirst('Bad state: ', ''),
+          snackPosition: SnackPosition.BOTTOM,
+        );
+      }
     } finally {
       if (!silent) isLoading.value = false;
     }
@@ -178,19 +195,60 @@ class GroupChatController extends GetxController {
   Future<bool> sendMessage({
     required int groupId,
     required String content,
+    String messageType = 'text',
     int? replyToMessageId,
   }) async {
-    if (content.trim().isEmpty) return false;
+    final trimmedContent = content.trim();
+    if (trimmedContent.isEmpty && messageType == 'text') return false;
+    return _sendMessagePayload(
+      groupId,
+      {
+        'action': 'send_message',
+        'group_id': groupId,
+        'content': trimmedContent,
+        'message_type': messageType,
+        'reply_to_message_id': replyToMessageId,
+      },
+    );
+  }
+
+  Future<bool> sendGifMessage({
+    required int groupId,
+    required XFile gifFile,
+  }) async {
+    try {
+      final bytes = await gifFile.readAsBytes();
+      if (bytes.length > 10 * 1024 * 1024) {
+        throw StateError('GIF files must be 10 MB or smaller.');
+      }
+      if (bytes.isEmpty) {
+        throw StateError('The selected GIF could not be read.');
+      }
+
+      final formData = dio.FormData.fromMap({
+        'action': 'send_message',
+        'group_id': groupId,
+        'message_type': 'gif',
+        'content': '🎞️ [GIF]',
+        'gif': dio.MultipartFile.fromBytes(bytes, filename: gifFile.name),
+      });
+      return _sendMessagePayload(groupId, formData);
+    } catch (error) {
+      Get.snackbar(
+        'Unable to send GIF',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+  }
+
+  Future<bool> _sendMessagePayload(int groupId, dynamic payload) async {
     isSending.value = true;
     try {
       final response = await _apiService.post(
         ApiConstants.groupChat,
-        data: {
-          'action': 'send_message',
-          'group_id': groupId,
-          'content': content.trim(),
-          'reply_to_message_id': replyToMessageId,
-        },
+        data: payload,
       );
       if (response.data['success'] == true) {
         await fetchMessages(groupId);
@@ -203,8 +261,47 @@ class GroupChatController extends GetxController {
         snackPosition: SnackPosition.BOTTOM,
       );
       return false;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to send',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
     } finally {
       isSending.value = false;
+    }
+  }
+
+  Future<bool> updateGroupTheme(int groupId, String themeId) async {
+    final validatedThemeId = chatThemeForId(themeId).id;
+    final previousThemeId = activeThemeId.value;
+    activeThemeId.value = validatedThemeId;
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'set_theme',
+          'group_id': groupId,
+          'chat_theme_id': validatedThemeId,
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'Unable to update the group theme.',
+        );
+      }
+      await fetchGroups();
+      return true;
+    } catch (error) {
+      activeThemeId.value = previousThemeId;
+      Get.snackbar(
+        'Unable to change theme',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
     }
   }
 

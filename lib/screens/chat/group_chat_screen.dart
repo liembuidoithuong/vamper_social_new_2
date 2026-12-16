@@ -1,8 +1,14 @@
+import 'package:cross_file/cross_file.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:intl/intl.dart';
 
 import '../../app/theme/app_colors.dart';
+import '../../controllers/auth_controller.dart';
 import '../../controllers/group_chat_controller.dart';
+import '../../models/chat_sticker.dart';
+import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
 
 class GroupChatScreen extends StatefulWidget {
@@ -16,52 +22,298 @@ class GroupChatScreen extends StatefulWidget {
 
 class _GroupChatScreenState extends State<GroupChatScreen> {
   final TextEditingController _textController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final AuthController _authController = Get.find<AuthController>();
   late final GroupChatController _controller;
 
   @override
   void initState() {
     super.initState();
     _controller = Get.put(GroupChatController());
-    _controller.startPolling(widget.group.id);
+    _controller.startPolling(
+      widget.group.id,
+      initialThemeId: widget.group.chatThemeId,
+    );
   }
 
   @override
   void dispose() {
     _controller.stopPolling();
     _textController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
     final text = _textController.text;
-    if (text.trim().isEmpty) return;
-    _textController.clear();
-    await _controller.sendMessage(
+    if (text.trim().isEmpty || _controller.isSending.value) return;
+    final sent = await _controller.sendMessage(
       groupId: widget.group.id,
       content: text,
     );
+    if (!mounted) return;
+    if (sent && _textController.text == text) {
+      _textController.clear();
+      _scrollToBottom();
+    }
   }
 
-  void _showMembers() {
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  Future<void> _pickAndSendGif() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['gif'],
+        withData: true,
+      );
+      if (result == null || !mounted) return;
+
+      final file = result.files.single;
+      if (file.size > 10 * 1024 * 1024) {
+        Get.snackbar(
+          'GIF too large',
+          'Choose a GIF that is 10 MB or smaller.',
+          snackPosition: SnackPosition.BOTTOM,
+        );
+        return;
+      }
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('The selected GIF could not be read.');
+      }
+
+      final sent = await _controller.sendGifMessage(
+        groupId: widget.group.id,
+        gifFile: XFile.fromData(bytes, name: file.name, mimeType: 'image/gif'),
+      );
+      if (mounted && sent) _scrollToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      Get.snackbar(
+        'Unable to send GIF',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+    }
+  }
+
+  Future<void> _sendSticker(ChatSticker sticker) async {
+    Get.back();
+    final sent = await _controller.sendMessage(
+      groupId: widget.group.id,
+      content: sticker.id,
+      messageType: 'sticker',
+    );
+    if (mounted && sent) _scrollToBottom();
+  }
+
+  void _showStickerPicker() {
+    Get.bottomSheet(
+      SafeArea(
+        child: Container(
+          height: 360,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black12,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Vamper stickers',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: GridView.builder(
+                  itemCount: vamperChatStickers.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                  ),
+                  itemBuilder: (context, index) {
+                    final sticker = vamperChatStickers[index];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => _sendSticker(sticker),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(sticker.emoji, style: const TextStyle(fontSize: 32)),
+                          const SizedBox(height: 4),
+                          Text(
+                            sticker.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      isScrollControlled: true,
+    );
+  }
+
+  void _showThemePicker() {
+    Get.bottomSheet(
+      SafeArea(
+        child: Container(
+          height: MediaQuery.of(context).size.height * 0.68,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black12,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Group theme',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'The selected theme is shared with everyone in this group.',
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Obx(
+                  () => ListView.separated(
+                    itemCount: chatThemeOptions.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final theme = chatThemeOptions[index];
+                      final selected =
+                          _controller.activeThemeId.value == theme.id;
+                      return ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                          side: BorderSide(
+                            color: selected
+                                ? theme.accentColor
+                                : Colors.grey.shade200,
+                            width: selected ? 2 : 1,
+                          ),
+                        ),
+                        leading: Container(
+                          width: 48,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: theme.backgroundColor,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Container(
+                              width: 25,
+                              height: 18,
+                              margin: const EdgeInsets.only(right: 5),
+                              decoration: BoxDecoration(
+                                color: theme.sentBubbleColor,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                          ),
+                        ),
+                        title: Text(theme.label.tr),
+                        trailing: selected
+                            ? Icon(Icons.check_circle, color: theme.accentColor)
+                            : null,
+                        onTap: () async {
+                          Get.back();
+                          await _controller.updateGroupTheme(
+                            widget.group.id,
+                            theme.id,
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      isScrollControlled: true,
+    );
+  }
+
+  Future<void> _showMembers() async {
+    await _controller.fetchMembers(widget.group.id);
+    if (!mounted) return;
     Get.bottomSheet(
       SafeArea(
         child: Container(
           constraints: const BoxConstraints(maxHeight: 520),
-          color: Colors.white,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
           padding: const EdgeInsets.only(top: 12),
           child: Obx(() {
             if (_controller.members.isEmpty) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: Text('No members found'));
             }
             return ListView.builder(
               itemCount: _controller.members.length,
               itemBuilder: (_, index) {
                 final member = _controller.members[index];
+                final name = member['full_name']?.toString() ?? 'Member';
                 return ListTile(
-                  leading: const CircleAvatar(
-                    child: Icon(Icons.person),
+                  leading: CircleAvatar(
+                    backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+                    child: Text(
+                      name.isEmpty ? '?' : name[0].toUpperCase(),
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                  title: Text(member['full_name']?.toString() ?? 'Member'),
+                  title: Text(name),
                   subtitle: Text(member['role']?.toString() ?? 'member'),
                   trailing: member['role'] == 'member'
                       ? PopupMenuButton<String>(
@@ -103,193 +355,468 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.group.title),
-            Obx(() {
-              final count = _controller.members.length;
-              return Text(
-                count == 0 ? 'Group' : '$count members',
-                style: const TextStyle(fontSize: 12),
-              );
-            }),
-          ],
-        ),
-        actions: [
-          IconButton(
-            onPressed: _showMembers,
-            icon: const Icon(Icons.people),
+  Future<void> _showGroupActions() async {
+    final action = await Get.bottomSheet<String>(
+      SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          PopupMenuButton<String>(
-            onSelected: (value) async {
-              if (value == 'leave') {
-                final left = await _controller.leaveGroup(widget.group.id);
-                if (left) Get.back();
-              } else if (value == 'invite') {
-                final details = await _controller.getGroup(widget.group.id);
-                final token =
-                    details?['invite_link_token']?.toString();
-                if (token != null && token.isNotEmpty) {
-                  Get.defaultDialog(
-                    title: 'Invite link',
-                    middleText: 'Invite token: $token',
-                  );
-                }
-              } else if (value == 'add') {
-                final controller = TextEditingController();
-                final confirmed = await Get.defaultDialog<bool>(
-                  title: 'Add member',
-                  content: TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'User ID',
-                    ),
-                  ),
-                  confirm: ElevatedButton(
-                    onPressed: () => Get.back(result: true),
-                    child: const Text('Add'),
-                  ),
-                  cancel: TextButton(
-                    onPressed: () => Get.back(result: false),
-                    child: const Text('Cancel'),
-                  ),
-                );
-                if (confirmed == true) {
-                  final userId = int.tryParse(controller.text.trim());
-                  if (userId != null) {
-                    await _controller.addMember(widget.group.id, userId);
-                  }
-                }
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'invite',
-                child: Text('Invite link'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('Invite link'),
+                onTap: () => Get.back(result: 'invite'),
               ),
-              PopupMenuItem(
-                value: 'add',
-                child: Text('Add member'),
+              ListTile(
+                leading: const Icon(Icons.person_add_alt_1_rounded),
+                title: const Text('Add member'),
+                onTap: () => Get.back(result: 'add'),
               ),
-              PopupMenuItem(
-                value: 'leave',
-                child: Text('Leave group'),
+              ListTile(
+                leading: const Icon(Icons.logout_rounded),
+                title: const Text('Leave group'),
+                onTap: () => Get.back(result: 'leave'),
               ),
             ],
           ),
-        ],
+        ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: Obx(() {
-              if (_controller.messages.isEmpty) {
-                return const Center(child: Text('No messages yet'));
-              }
-              return ListView.builder(
-                padding: const EdgeInsets.all(12),
-                itemCount: _controller.messages.length,
-                itemBuilder: (_, index) {
-                  final message = _controller.messages[index];
-                  return Align(
-                    alignment: message.senderId ==
-                            _controller.currentUserId
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    child: GestureDetector(
-                      onLongPress: () => _showMessageActions(message),
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.of(context).size.width * 0.78,
+    );
+
+    if (action == 'leave') {
+      final left = await _controller.leaveGroup(widget.group.id);
+      if (left && mounted) Get.back();
+    } else if (action == 'invite') {
+      final details = await _controller.getGroup(widget.group.id);
+      final token = details?['invite_link_token']?.toString();
+      if (token != null && token.isNotEmpty) {
+        Get.defaultDialog(
+          title: 'Invite link',
+          middleText: 'Invite token: $token',
+        );
+      }
+    } else if (action == 'add') {
+      await _addMemberDialog();
+    }
+  }
+
+  Future<void> _addMemberDialog() async {
+    final textController = TextEditingController();
+    final confirmed = await Get.defaultDialog<bool>(
+      title: 'Add member',
+      content: TextField(
+        controller: textController,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'User ID'),
+      ),
+      confirm: ElevatedButton(
+        onPressed: () => Get.back(result: true),
+        child: const Text('Add'),
+      ),
+      cancel: TextButton(
+        onPressed: () => Get.back(result: false),
+        child: const Text('Cancel'),
+      ),
+    );
+    final userId = int.tryParse(textController.text.trim());
+    textController.dispose();
+    if (confirmed == true && userId != null) {
+      await _controller.addMember(widget.group.id, userId);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final theme = chatThemeForId(_controller.activeThemeId.value);
+      return Scaffold(
+        backgroundColor: theme.backgroundColor,
+        appBar: AppBar(
+          backgroundColor: theme.headerColor,
+          foregroundColor: theme.headerTextColor,
+          elevation: 0,
+          titleSpacing: 0,
+          title: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: const BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  widget.group.title.isEmpty
+                      ? '?'
+                      : widget.group.title.trim()[0].toUpperCase(),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.group.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Obx(
+                      () => Text(
+                        '${_controller.members.length} members',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.secondaryTextColor,
                         ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: message.isDeleted
-                              ? Colors.grey.shade300
-                              : AppColors.primary.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Group theme',
+              onPressed: _showThemePicker,
+              icon: Icon(Icons.palette_outlined, color: theme.accentColor),
+            ),
+            IconButton(
+              tooltip: 'Members',
+              onPressed: _showMembers,
+              icon: Icon(Icons.people_alt_outlined, color: theme.accentColor),
+            ),
+            IconButton(
+              tooltip: 'Group options',
+              onPressed: _showGroupActions,
+              icon: Icon(Icons.more_vert, color: theme.headerTextColor),
+            ),
+          ],
+        ),
+        body: AnimatedContainer(
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeInOut,
+          color: theme.backgroundColor,
+          child: Column(
+            children: [
+              Expanded(
+                child: Obx(() {
+                  if (_controller.isLoading.value &&
+                      _controller.messages.isEmpty) {
+                    return Center(
+                      child: CircularProgressIndicator(
+                        color: theme.accentColor,
+                      ),
+                    );
+                  }
+                  if (_controller.messages.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (message.senderName != null)
-                              Text(
-                                message.senderName!,
-                                style: const TextStyle(
-                                  color: AppColors.primary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                            Container(
+                              width: 84,
+                              height: 84,
+                              decoration: BoxDecoration(
+                                color: theme.accentColor.withValues(alpha: 0.1),
+                                shape: BoxShape.circle,
                               ),
-                            Text(
-                              message.isDeleted
-                                  ? 'Message deleted'
-                                  : message.content ?? message.messageType,
+                              child: Icon(
+                                Icons.forum_rounded,
+                                size: 38,
+                                color: theme.accentColor,
+                              ),
                             ),
-                            if (message.isEdited)
-                              const Text(
-                                'edited',
-                                style: TextStyle(
-                                  color: AppColors.textLight,
-                                  fontSize: 10,
-                                ),
+                            const SizedBox(height: 18),
+                            Text(
+                              'Start the conversation',
+                              style: TextStyle(
+                                color: theme.textColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 18,
                               ),
-                            if (message.reactionCount > 0)
-                              Text(
-                                '${message.reactionCount} reactions',
-                                style: const TextStyle(fontSize: 11),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Send a message, GIF or sticker to the group.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: theme.secondaryTextColor,
+                                fontSize: 13,
                               ),
+                            ),
                           ],
                         ),
                       ),
-                    ),
+                    );
+                  }
+                  return ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 20),
+                    itemCount: _controller.messages.length,
+                    itemBuilder: (_, index) {
+                      final message = _controller.messages[index];
+                      return _buildMessage(message, theme);
+                    },
                   );
-                },
-              );
-            }),
+                }),
+              ),
+              _buildComposer(theme),
+            ],
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _textController,
-                      maxLines: 4,
-                      minLines: 1,
-                      decoration: const InputDecoration(
-                        hintText: 'Message',
-                        border: OutlineInputBorder(),
-                      ),
-                      onSubmitted: (_) => _send(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Obx(
-                    () => IconButton(
-                      onPressed:
-                          _controller.isSending.value ? null : _send,
-                      icon: const Icon(Icons.send),
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
+        ),
+      );
+    });
+  }
+
+  Widget _buildComposer(ChatThemeOption theme) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        decoration: BoxDecoration(
+          color: theme.composerColor,
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: theme.accentColor.withValues(alpha: 0.12)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.07),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Choose GIF',
+              onPressed: _pickAndSendGif,
+              icon: Icon(Icons.gif, color: theme.accentColor, size: 29),
+            ),
+            IconButton(
+              tooltip: 'Choose sticker',
+              onPressed: _showStickerPicker,
+              icon: Icon(
+                Icons.emoji_emotions_outlined,
+                color: theme.accentColor,
               ),
             ),
+            Expanded(
+              child: TextField(
+                controller: _textController,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _send(),
+                style: TextStyle(color: theme.textColor),
+                decoration: InputDecoration(
+                  hintText: 'Message the group',
+                  hintStyle: TextStyle(color: theme.secondaryTextColor),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+            Obx(
+              () => AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: _controller.isSending.value
+                    ? Padding(
+                        key: const ValueKey('sending'),
+                        padding: const EdgeInsets.all(10),
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: theme.accentColor,
+                          ),
+                        ),
+                      )
+                    : IconButton(
+                        key: const ValueKey('send'),
+                        onPressed: _send,
+                        icon: const Icon(Icons.send_rounded),
+                        color: theme.accentColor,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessage(GroupMessageModel message, ChatThemeOption theme) {
+    final isMine = message.senderId == _controller.currentUserId;
+    final mediaUrl = _authController.getFullImageUrl(message.mediaUrl);
+    final sticker = message.messageType == 'sticker';
+
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(message.id),
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        builder: (_, value, child) => Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(isMine ? 12 * (1 - value) : -12 * (1 - value), 0),
+            child: child,
           ),
-        ],
+        ),
+        child: GestureDetector(
+          onLongPress: () => _showMessageActions(message),
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.78,
+            ),
+            margin: const EdgeInsets.symmetric(vertical: 5),
+            padding: sticker
+                ? const EdgeInsets.all(6)
+                : const EdgeInsets.fromLTRB(13, 9, 13, 7),
+            decoration: sticker
+                ? null
+                : BoxDecoration(
+                    color: message.isDeleted
+                        ? Colors.grey.shade300
+                        : isMine
+                            ? theme.sentBubbleColor
+                            : theme.receivedBubbleColor,
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(18),
+                      topRight: const Radius.circular(18),
+                      bottomLeft: Radius.circular(isMine ? 18 : 5),
+                      bottomRight: Radius.circular(isMine ? 5 : 18),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.045),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isMine && message.senderName != null && !sticker)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      message.senderName!,
+                      style: TextStyle(
+                        color: theme.accentColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                if (message.isDeleted)
+                  Text(
+                    'Message deleted',
+                    style: TextStyle(
+                      color: theme.secondaryTextColor,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else if (sticker)
+                  Text(
+                    chatStickerEmoji(message.content),
+                    style: const TextStyle(fontSize: 54),
+                  )
+                else if (message.messageType == 'gif' && mediaUrl != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(13),
+                    child: Image.network(
+                      mediaUrl,
+                      width: 230,
+                      height: 180,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(
+                        width: 200,
+                        height: 120,
+                        child: Center(child: Icon(Icons.broken_image_outlined)),
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    message.content ?? message.messageType,
+                    style: TextStyle(
+                      color: isMine ? Colors.white : theme.textColor,
+                      fontSize: 15,
+                      height: 1.3,
+                    ),
+                  ),
+                if (!sticker)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (message.isEdited)
+                          Text(
+                            'edited · ',
+                            style: TextStyle(
+                              color: isMine
+                                  ? Colors.white70
+                                  : theme.secondaryTextColor,
+                              fontSize: 10,
+                            ),
+                          ),
+                        Text(
+                          DateFormat('HH:mm').format(message.createdAt),
+                          style: TextStyle(
+                            color: isMine
+                                ? Colors.white70
+                                : theme.secondaryTextColor,
+                            fontSize: 10,
+                          ),
+                        ),
+                        if (message.reactionCount > 0) ...[
+                          const SizedBox(width: 7),
+                          Icon(
+                            Icons.favorite_rounded,
+                            size: 12,
+                            color: isMine ? Colors.white70 : theme.accentColor,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${message.reactionCount}',
+                            style: TextStyle(
+                              color: isMine
+                                  ? Colors.white70
+                                  : theme.secondaryTextColor,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -298,7 +825,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     Get.bottomSheet(
       SafeArea(
         child: Container(
-          color: Colors.white,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -316,7 +846,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.push_pin),
+                leading: const Icon(Icons.push_pin_outlined),
                 title: const Text('Pin'),
                 onTap: () async {
                   Get.back();
@@ -328,7 +858,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.delete),
+                leading: const Icon(Icons.delete_outline),
                 title: const Text('Delete'),
                 onTap: () async {
                   Get.back();

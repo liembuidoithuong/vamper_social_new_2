@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../controllers/group_chat_controller.dart';
+import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
 import 'group_chat_screen.dart';
 
@@ -15,6 +16,8 @@ class GroupConversationsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Group chats'),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
             onPressed: () => _showJoinGroup(context, controller),
@@ -37,52 +40,170 @@ class GroupConversationsScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         if (controller.groups.isEmpty) {
-          return const Center(
-            child: Text('No groups yet'),
+          return RefreshIndicator(
+            onRefresh: controller.fetchGroups,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.68,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 92,
+                        height: 92,
+                        decoration: BoxDecoration(
+                          gradient: AppColors.primaryGradient,
+                          borderRadius: BorderRadius.circular(30),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(alpha: 0.2),
+                              blurRadius: 22,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.forum_rounded,
+                          color: Colors.white,
+                          size: 42,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'Your group chats start here',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        'Create a group and bring your people together.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
         }
         return RefreshIndicator(
           onRefresh: controller.fetchGroups,
           child: ListView.separated(
             itemCount: controller.groups.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+            separatorBuilder: (_, __) => const SizedBox(height: 9),
             itemBuilder: (_, index) {
               final group = controller.groups[index];
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: AppColors.primary,
-                  child: Text(
-                    group.title.isEmpty
-                        ? '?'
-                        : group.title.trim()[0].toUpperCase(),
-                    style: const TextStyle(color: Colors.white),
+              final theme = chatThemeForId(group.chatThemeId);
+              return TweenAnimationBuilder<double>(
+                key: ValueKey(group.id),
+                tween: Tween(begin: 0, end: 1),
+                duration: Duration(milliseconds: 240 + index * 35),
+                curve: Curves.easeOutCubic,
+                builder: (_, value, child) => Opacity(
+                  opacity: value,
+                  child: Transform.translate(
+                    offset: Offset(0, 12 * (1 - value)),
+                    child: child,
                   ),
                 ),
-                title: Text(
-                  group.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  group.lastMessagePreview ?? '${group.memberCount} members',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: group.unreadCount > 0
-                    ? CircleAvatar(
-                        radius: 12,
-                        backgroundColor: AppColors.primary,
-                        child: Text(
-                          '${group.unreadCount}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => Get.to(() => GroupChatScreen(group: group)),
+                    child: Container(
+                      padding: const EdgeInsets.all(13),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.black12, width: 0.5),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: const BoxDecoration(
+                              gradient: AppColors.primaryGradient,
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              group.title.isEmpty
+                                  ? '?'
+                                  : group.title.trim()[0].toUpperCase(),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 19,
+                              ),
+                            ),
                           ),
-                        ),
-                      )
-                    : null,
-                onTap: () => Get.to(() => GroupChatScreen(group: group)),
+                          const SizedBox(width: 13),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  group.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  group.lastMessagePreview ??
+                                      '${group.memberCount} members',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.grey.shade600,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (group.unreadCount > 0)
+                            Container(
+                              constraints: const BoxConstraints(minWidth: 24),
+                              height: 24,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 7),
+                              decoration: BoxDecoration(
+                                color: theme.accentColor,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '${group.unreadCount}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            )
+                          else
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: theme.accentColor,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               );
             },
           ),

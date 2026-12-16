@@ -296,10 +296,12 @@ try {
                 groupRespond(400, ['success' => false, 'message' => 'Group title must contain 1 to 128 characters.']);
             }
             $description = trim((string)($data['description'] ?? ''));
-            $visibility = in_array($data['visibility'] ?? 'private', ['private','link','public'], true)
-                ? $data['visibility'] : 'private';
-            $type = in_array($data['type'] ?? 'private', ['private','public','channel'], true)
-                ? $data['type'] : 'private';
+            $requestedVisibility = $data['visibility'] ?? 'private';
+            $visibility = in_array($requestedVisibility, ['private','link','public'], true)
+                ? $requestedVisibility : 'private';
+            $requestedType = $data['type'] ?? 'private';
+            $type = in_array($requestedType, ['private','public','channel'], true)
+                ? $requestedType : 'private';
             $inviteToken = bin2hex(random_bytes(16));
 
             $db->beginTransaction();

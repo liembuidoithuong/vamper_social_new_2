@@ -5,6 +5,7 @@ import '../../app/theme/app_colors.dart';
 import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
+import '../../widgets/entry_motion.dart';
 import 'group_chat_screen.dart';
 
 class GroupConversationsScreen extends StatelessWidget {
@@ -100,17 +101,10 @@ class GroupConversationsScreen extends StatelessWidget {
             itemBuilder: (_, index) {
               final group = controller.groups[index];
               final theme = chatThemeForId(group.chatThemeId);
-              return TweenAnimationBuilder<double>(
+              return EntryMotion(
                 key: ValueKey(group.id),
-                tween: Tween(begin: 0, end: 1),
-                duration: Duration(milliseconds: 240 + index * 35),
-                curve: Curves.easeOutCubic,
-                builder: (_, value, child) => Opacity(
-                  opacity: value,
-                  child: Transform.translate(
-                    offset: Offset(0, 12 * (1 - value)),
-                    child: child,
-                  ),
+                delay: Duration(
+                  milliseconds: (index * 28).clamp(0, 420).toInt(),
                 ),
                 child: Material(
                   color: Colors.white,

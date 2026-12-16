@@ -10,6 +10,7 @@ import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_sticker.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
+import '../../widgets/entry_motion.dart';
 
 class GroupChatScreen extends StatefulWidget {
   final GroupChatModel group;
@@ -506,9 +507,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             ),
           ],
         ),
-        body: AnimatedContainer(
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeInOut,
+        body: Container(
           color: theme.backgroundColor,
           child: Column(
             children: [
@@ -635,28 +634,23 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               ),
             ),
             Obx(
-              () => AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: _controller.isSending.value
-                    ? Padding(
-                        key: const ValueKey('sending'),
-                        padding: const EdgeInsets.all(10),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: theme.accentColor,
-                          ),
+              () => _controller.isSending.value
+                  ? Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.accentColor,
                         ),
-                      )
-                    : IconButton(
-                        key: const ValueKey('send'),
-                        onPressed: _send,
-                        icon: const Icon(Icons.send_rounded),
-                        color: theme.accentColor,
                       ),
-              ),
+                    )
+                  : IconButton(
+                      onPressed: _send,
+                      icon: const Icon(Icons.send_rounded),
+                      color: theme.accentColor,
+                    ),
             ),
           ],
         ),
@@ -669,20 +663,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final mediaUrl = _authController.getFullImageUrl(message.mediaUrl);
     final sticker = message.messageType == 'sticker';
 
-    return Align(
-      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: TweenAnimationBuilder<double>(
-        key: ValueKey(message.id),
-        tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-        builder: (_, value, child) => Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(isMine ? 12 * (1 - value) : -12 * (1 - value), 0),
-            child: child,
-          ),
-        ),
+    return EntryMotion(
+      key: ValueKey(message.id),
+      duration: const Duration(milliseconds: 260),
+      child: Align(
+        alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
         child: GestureDetector(
           onLongPress: () => _showMessageActions(message),
           child: Container(
@@ -754,7 +739,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       errorBuilder: (_, __, ___) => const SizedBox(
                         width: 200,
                         height: 120,
-                        child: Center(child: Icon(Icons.broken_image_outlined)),
+                        child: Center(
+                          child: Icon(Icons.broken_image_outlined),
+                        ),
                       ),
                     ),
                   )
@@ -797,7 +784,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                           Icon(
                             Icons.favorite_rounded,
                             size: 12,
-                            color: isMine ? Colors.white70 : theme.accentColor,
+                            color: isMine
+                                ? Colors.white70
+                                : theme.accentColor,
                           ),
                           const SizedBox(width: 2),
                           Text(

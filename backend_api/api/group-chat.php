@@ -652,13 +652,19 @@ try {
 } catch (Throwable $error) {
     if ($db->inTransaction()) $db->rollBack();
     $requestId = bin2hex(random_bytes(8));
+    $diagnosticCode = $error instanceof PDOException
+        ? 'SQLSTATE ' . (string)($error->errorInfo[0] ?? $error->getCode())
+            . ', driver ' . (string)($error->errorInfo[1] ?? 'unknown')
+        : 'PHP ' . get_class($error);
     error_log(
         'Group chat API error [' . $requestId . '] action=' . $action . ': '
         . $error->getMessage()
     );
     groupRespond(500, [
         'success' => false,
-        'message' => 'Unable to process the group request. Reference: ' . $requestId,
+        'message' => 'Unable to process the group request. ' . $diagnosticCode
+            . '. Reference: ' . $requestId,
+        'diagnostic_code' => $diagnosticCode,
         'request_id' => $requestId,
     ]);
 }

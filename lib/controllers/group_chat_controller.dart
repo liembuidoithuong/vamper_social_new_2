@@ -18,7 +18,8 @@ class GroupChatController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxBool isSending = false.obs;
 
-  int get currentUserId => _authController.currentUser.value?.id ?? 0;
+  int get currentUserId =>
+      int.tryParse(_authController.currentUser.value?.id ?? '') ?? 0;
 
   Timer? _pollTimer;
   int _activeGroupId = 0;

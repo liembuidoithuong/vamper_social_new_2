@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart' as dio;
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
 import '../core/constants/api_constants.dart';
@@ -93,7 +94,9 @@ class GroupChatController extends GetxController {
       final group = GroupChatModel.fromJson(
         Map<String, dynamic>.from(response.data['data'] as Map),
       );
-      groups.insert(0, group);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        groups.insert(0, group);
+      });
       return group;
     } catch (error) {
       Get.snackbar(

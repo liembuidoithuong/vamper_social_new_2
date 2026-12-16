@@ -25,15 +25,20 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final AuthController _authController = Get.find<AuthController>();
   late final GroupChatController _controller;
+  bool _isStarting = true;
 
   @override
   void initState() {
     super.initState();
     _controller = Get.put(GroupChatController());
-    _controller.startPolling(
-      widget.group.id,
-      initialThemeId: widget.group.chatThemeId,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _controller.startPolling(
+        widget.group.id,
+        initialThemeId: widget.group.chatThemeId,
+      );
+      setState(() => _isStarting = false);
+    });
   }
 
   @override
@@ -512,8 +517,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             children: [
               Expanded(
                 child: Obx(() {
-                  if (_controller.isLoading.value &&
-                      _controller.messages.isEmpty) {
+                  if (_isStarting ||
+                      (_controller.isLoading.value &&
+                          _controller.messages.isEmpty)) {
                     return Center(
                       child: CircularProgressIndicator(
                         color: theme.accentColor,

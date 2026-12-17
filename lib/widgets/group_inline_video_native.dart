@@ -28,7 +28,7 @@ class _GroupInlineVideoViewState extends State<GroupInlineVideoView> {
       ..setNavigationDelegate(
         NavigationDelegate(
           onWebResourceError: (error) {
-            if (!error.isForMainFrame || !mounted) return;
+            if (error.isForMainFrame != true || !mounted) return;
             setState(() => _hasError = true);
           },
         ),

@@ -13,6 +13,7 @@ import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_sticker.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
+import '../../widgets/group_inline_video.dart';
 
 class GroupChatScreen extends StatefulWidget {
   final GroupChatModel group;
@@ -1039,6 +1040,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     final isMine = message.senderId == _controller.currentUserId;
     final mediaUrl = _authController.getFullImageUrl(message.mediaUrl);
     final sticker = message.messageType == 'sticker';
+    final isRecalledOrDeleted =
+        message.isDeleted || message.messageType == 'recalled';
+    final recalledTextColor = Color.lerp(
+      theme.secondaryTextColor,
+      Colors.grey.shade700,
+      0.65,
+    )!;
+    final videoWidth =
+        (MediaQuery.sizeOf(context).width * 0.72).clamp(0.0, 360.0).toDouble();
 
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
@@ -1089,11 +1099,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       ),
                     ),
                   ),
-                if (message.isDeleted)
+                if (message.messageType == 'recalled')
+                  Text(
+                    message.content ?? '[Message recalled]',
+                    style: TextStyle(
+                      color: recalledTextColor,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else if (message.isDeleted)
                   Text(
                     'Message deleted',
                     style: TextStyle(
-                      color: theme.secondaryTextColor,
+                      color: recalledTextColor,
                       fontStyle: FontStyle.italic,
                     ),
                   )
@@ -1141,12 +1159,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     ),
                   )
                 else if (message.messageType == 'video' && mediaUrl != null)
-                  _buildAttachmentTile(
-                    icon: Icons.play_circle_fill_rounded,
-                    title: message.mediaName ?? 'Video',
-                    subtitle: _formatMediaSize(message.mediaSize),
-                    color: theme.accentColor,
-                    onTap: () => _openMedia(mediaUrl),
+                  SizedBox(
+                    width: videoWidth,
+                    height: videoWidth * 9 / 16,
+                    child: GroupInlineVideo(
+                      key: ValueKey('group-video-${message.id}'),
+                      url: mediaUrl,
+                    ),
                   )
                 else if (message.messageType == 'file' && mediaUrl != null)
                   _buildAttachmentTile(
@@ -1184,7 +1203,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         Text(
                           DateFormat('HH:mm').format(message.createdAt),
                           style: TextStyle(
-                            color: isMine
+                            color: isRecalledOrDeleted
+                                ? recalledTextColor
+                                : isMine
                                 ? Colors.white70
                                 : theme.secondaryTextColor,
                             fontSize: 10,
@@ -1279,6 +1300,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   void _showMessageActions(GroupMessageModel message) {
+    if (message.isDeleted || message.messageType == 'recalled') return;
     Get.bottomSheet(
       SafeArea(
         child: Container(
@@ -1302,6 +1324,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                   await _controller.fetchMessages(widget.group.id);
                 },
               ),
+              if (message.senderId == _controller.currentUserId &&
+                  message.messageType != 'gift')
+                ListTile(
+                  leading: const Icon(Icons.undo_rounded),
+                  title: const Text('Recall for everyone'),
+                  onTap: () async {
+                    Get.back();
+                    await _controller.recallMessage(
+                      groupId: widget.group.id,
+                      messageId: message.id,
+                    );
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.push_pin_outlined),
                 title: const Text('Pin'),

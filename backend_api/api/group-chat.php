@@ -910,20 +910,35 @@ try {
         case 'sync':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
             $afterId = max(0, (int)($data['after_message_id'] ?? 0));
+            $changedAfter = gmdate(
+                'Y-m-d H:i:s',
+                max(0, (int)($data['changed_after'] ?? time() - 5))
+            );
             $stmt = $db->prepare(
                 'SELECT m.*, u.full_name, u.profile_photo,
                         (SELECT COUNT(*) FROM chat_group_reactions r
                          WHERE r.message_id = m.id) AS reaction_count
                  FROM chat_group_messages m
                  LEFT JOIN users u ON u.id = m.sender_id
-                 WHERE m.group_id = :group_id AND m.id > :after_id
+                 WHERE m.group_id = :group_id
+                   AND (
+                       m.id > :after_id
+                       OR m.edited_at >= :edited_after
+                       OR m.deleted_at >= :deleted_after
+                   )
                  ORDER BY m.id ASC LIMIT 100'
             );
-            $stmt->execute([':group_id' => $groupId, ':after_id' => $afterId]);
+            $stmt->execute([
+                ':group_id' => $groupId,
+                ':after_id' => $afterId,
+                ':edited_after' => $changedAfter,
+                ':deleted_after' => $changedAfter,
+            ]);
             groupRespond(200, [
                 'success' => true,
                 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC),
                 'chat_theme_id' => $group['chat_theme_id'] ?? 'classic',
+                'server_time' => time(),
             ]);
 
         case 'mark_read':
@@ -965,10 +980,16 @@ try {
             $messageId = filter_var($data['message_id'] ?? null, FILTER_VALIDATE_INT);
             $text = trim((string)($data['content'] ?? ''));
             if (!$messageId || mb_strlen($text) > 10000) groupRespond(400, ['success' => false, 'message' => 'Invalid message content.']);
-            $stmt = $db->prepare('SELECT sender_id, content FROM chat_group_messages WHERE id = :id AND group_id = :group_id LIMIT 1');
+            $stmt = $db->prepare(
+                'SELECT sender_id, content, message_type, is_deleted
+                 FROM chat_group_messages WHERE id = :id AND group_id = :group_id LIMIT 1'
+            );
             $stmt->execute([':id' => $messageId, ':group_id' => $groupId]);
             $message = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$message) groupRespond(404, ['success' => false, 'message' => 'Message not found.']);
+            if ((int)$message['is_deleted'] === 1 || $message['message_type'] === 'recalled') {
+                groupRespond(409, ['success' => false, 'message' => 'Deleted or recalled messages cannot be edited.']);
+            }
             if ((int)$message['sender_id'] !== $userId && !$isAdmin) {
                 groupRespond(403, ['success' => false, 'message' => 'You cannot edit this message.']);
             }
@@ -985,12 +1006,63 @@ try {
                 ':old_content' => $message['content'],
                 ':new_content' => $text,
             ]);
+            $db->prepare(
+                'UPDATE chat_groups SET last_message_preview = :preview
+                 WHERE id = :group_id AND last_message_id = :message_id'
+            )->execute([
+                ':preview' => mb_substr($text, 0, 255),
+                ':group_id' => $groupId,
+                ':message_id' => $messageId,
+            ]);
             groupRespond(200, ['success' => true]);
 
         case 'recall_message':
+            if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
+            $messageId = filter_var($data['message_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$messageId) groupRespond(400, ['success' => false, 'message' => 'A valid message is required.']);
+            $stmt = $db->prepare(
+                'SELECT sender_id, message_type, is_deleted
+                 FROM chat_group_messages WHERE id = :id AND group_id = :group_id LIMIT 1'
+            );
+            $stmt->execute([':id' => $messageId, ':group_id' => $groupId]);
+            $message = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$message) groupRespond(404, ['success' => false, 'message' => 'Message not found.']);
+            if ((int)$message['sender_id'] !== $userId) {
+                groupRespond(403, ['success' => false, 'message' => 'You can only recall your own messages.']);
+            }
+            if ($message['message_type'] === 'gift') {
+                groupRespond(400, ['success' => false, 'message' => 'Gift messages cannot be recalled.']);
+            }
+            if ((int)$message['is_deleted'] === 1 || $message['message_type'] === 'recalled') {
+                groupRespond(409, ['success' => false, 'message' => 'This message has already been recalled or deleted.']);
+            }
+            $db->beginTransaction();
+            $db->prepare(
+                'UPDATE chat_group_messages
+                 SET message_type = "recalled", content = "[Message recalled]",
+                     media_url = NULL, media_name = NULL, media_mime_type = NULL,
+                     media_size = NULL, metadata_json = NULL, is_pinned = 0,
+                     deleted_at = UTC_TIMESTAMP()
+                 WHERE id = :id AND group_id = :group_id'
+            )->execute([':id' => $messageId, ':group_id' => $groupId]);
+            $db->prepare(
+                'DELETE FROM chat_group_pinned_messages
+                 WHERE group_id = :group_id AND message_id = :message_id'
+            )->execute([':group_id' => $groupId, ':message_id' => $messageId]);
+            $db->prepare(
+                'DELETE FROM chat_group_reactions WHERE message_id = :message_id'
+            )->execute([':message_id' => $messageId]);
+            $db->prepare(
+                'UPDATE chat_groups SET last_message_preview = "[Message recalled]"
+                 WHERE id = :group_id AND last_message_id = :message_id'
+            )->execute([':group_id' => $groupId, ':message_id' => $messageId]);
+            $db->commit();
+            groupRespond(200, ['success' => true]);
+
         case 'delete_message':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
             $messageId = filter_var($data['message_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$messageId) groupRespond(400, ['success' => false, 'message' => 'A valid message is required.']);
             $stmt = $db->prepare('SELECT sender_id FROM chat_group_messages WHERE id = :id AND group_id = :group_id LIMIT 1');
             $stmt->execute([':id' => $messageId, ':group_id' => $groupId]);
             $message = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -1000,9 +1072,16 @@ try {
                 || (int)$membership['can_delete_messages'] === 1;
             if (!$canDelete) groupRespond(403, ['success' => false, 'message' => 'You cannot delete this message.']);
             $db->prepare(
-                'UPDATE chat_group_messages SET message_type = "deleted", content = NULL, media_url = NULL,
-                 is_deleted = 1, deleted_at = UTC_TIMESTAMP() WHERE id = :id'
-            )->execute([':id' => $messageId]);
+                'UPDATE chat_group_messages
+                 SET message_type = "deleted", content = NULL, media_url = NULL,
+                     media_name = NULL, media_mime_type = NULL, media_size = NULL,
+                     is_deleted = 1, deleted_at = UTC_TIMESTAMP()
+                 WHERE id = :id AND group_id = :group_id'
+            )->execute([':id' => $messageId, ':group_id' => $groupId]);
+            $db->prepare(
+                'UPDATE chat_groups SET last_message_preview = "Message deleted"
+                 WHERE id = :group_id AND last_message_id = :message_id'
+            )->execute([':group_id' => $groupId, ':message_id' => $messageId]);
             groupRespond(200, ['success' => true]);
 
         case 'pin_message':

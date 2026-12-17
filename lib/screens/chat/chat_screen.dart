@@ -1538,7 +1538,13 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: Text(
                           timeStr,
                           style: TextStyle(
-                            color: isMe && msg.messageType != 'sticker'
+                            color: msg.messageType == 'recalled'
+                                ? Color.lerp(
+                                    theme.secondaryTextColor,
+                                    Colors.grey.shade700,
+                                    0.65,
+                                  )!
+                                : isMe && msg.messageType != 'sticker'
                                 ? Colors.white70
                                 : theme.secondaryTextColor,
                             fontSize: 10,

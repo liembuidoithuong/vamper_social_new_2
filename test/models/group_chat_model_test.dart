@@ -61,6 +61,14 @@ void main() {
       'media_size': 4096,
       'created_at': '2026-01-01 10:03:00',
     });
+    final recalled = GroupMessageModel.fromJson({
+      'id': 16,
+      'group_id': 7,
+      'sender_id': 3,
+      'message_type': 'recalled',
+      'content': '[Message recalled]',
+      'created_at': '2026-01-01 10:04:00',
+    });
 
     expect(gif.messageType, 'gif');
     expect(gif.mediaUrl, 'uploads/messages/group.gif');
@@ -73,5 +81,7 @@ void main() {
     expect(document.messageType, 'file');
     expect(document.mediaName, 'notes.pdf');
     expect(document.mediaSize, 4096);
+    expect(recalled.messageType, 'recalled');
+    expect(recalled.content, '[Message recalled]');
   });
 }

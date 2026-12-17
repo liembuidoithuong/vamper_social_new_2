@@ -29,6 +29,7 @@ class GroupChatController extends GetxController {
   Timer? _pollTimer;
   int _activeGroupId = 0;
   int _lastMessageId = 0;
+  int? _lastChangedAfterSeconds;
 
   @override
   void onInit() {
@@ -194,6 +195,7 @@ class GroupChatController extends GetxController {
     stopPolling();
     _activeGroupId = groupId;
     _lastMessageId = 0;
+    _lastChangedAfterSeconds = null;
     activeThemeId.value = chatThemeForId(initialThemeId).id;
     messages.clear();
     fetchMessages(groupId);
@@ -218,9 +220,19 @@ class GroupChatController extends GetxController {
           'action': 'sync',
           'group_id': groupId,
           'after_message_id': _lastMessageId,
+          if (_lastChangedAfterSeconds != null)
+            'changed_after': _lastChangedAfterSeconds,
         },
       );
       if (response.data['success'] == true) {
+        final serverTime =
+            int.tryParse(response.data['server_time']?.toString() ?? '') ??
+            DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+        final nextChangedAfterSeconds = serverTime - 2;
+        if (_lastChangedAfterSeconds == null ||
+            nextChangedAfterSeconds > _lastChangedAfterSeconds!) {
+          _lastChangedAfterSeconds = nextChangedAfterSeconds;
+        }
         final themeId = response.data['chat_theme_id']?.toString();
         if (themeId != null) {
           activeThemeId.value = chatThemeForId(themeId).id;
@@ -463,6 +475,7 @@ class GroupChatController extends GetxController {
     );
     if (response.data['success'] == true) {
       await fetchMessages(groupId);
+      await fetchGroups();
       return true;
     }
     return false;
@@ -482,9 +495,48 @@ class GroupChatController extends GetxController {
     );
     if (response.data['success'] == true) {
       await fetchMessages(groupId);
+      await fetchGroups();
       return true;
     }
     return false;
+  }
+
+  Future<bool> recallMessage({
+    required int groupId,
+    required int messageId,
+  }) async {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'recall_message',
+          'group_id': groupId,
+          'message_id': messageId,
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'The server did not recall this message.',
+        );
+      }
+      await fetchMessages(groupId);
+      await fetchGroups();
+      return true;
+    } catch (error) {
+      final responseData =
+          error is dio.DioException ? error.response?.data : null;
+      final responseMessage = responseData is Map
+          ? responseData['message']?.toString()
+          : null;
+      Get.snackbar(
+        'Unable to recall message',
+        responseMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
   }
 
   Future<bool> pinMessage({

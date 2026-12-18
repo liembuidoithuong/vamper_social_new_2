@@ -495,6 +495,7 @@ class ChatController extends GetxController {
         'conversation_id': conversationId,
         'sender_id': userId,
         'receiver_id': partnerId,
+        'message_type': 'gif',
         'content': '🎞️ [GIF]',
         'reply_to': ?replyTo,
         'gif': dio.MultipartFile.fromBytes(
@@ -547,6 +548,7 @@ class ChatController extends GetxController {
         'conversation_id': conversationId,
         'sender_id': userId,
         'receiver_id': partnerId,
+        'message_type': 'image',
         'content': '📷 [Photo]',
         'reply_to': ?replyTo,
         'image': dio.MultipartFile.fromBytes(

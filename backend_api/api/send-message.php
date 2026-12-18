@@ -41,14 +41,17 @@ if (
     exit();
 }
 
-$is_multipart = isset($_FILES['image']) || isset($_FILES['video'])
+$is_multipart = str_starts_with($contentType, 'multipart/form-data')
+    || isset($_FILES['image']) || isset($_FILES['video'])
     || isset($_FILES['gif']) || isset($_FILES['media']);
 $sender_id = $is_multipart ? ($_POST['sender_id'] ?? null) : null;
 $receiver_id = $is_multipart ? ($_POST['receiver_id'] ?? null) : null;
 $content = $is_multipart ? ($_POST['content'] ?? '') : null;
 $conversation_id = $is_multipart ? ($_POST['conversation_id'] ?? null) : null;
 $reply_to = $is_multipart ? ($_POST['reply_to'] ?? null) : null;
-$requested_message_type = 'text';
+$requested_message_type = $is_multipart
+    ? (is_string($_POST['message_type'] ?? null) ? $_POST['message_type'] : 'text')
+    : 'text';
 
 if (!$is_multipart) {
     $data = json_decode(file_get_contents("php://input"));
@@ -97,6 +100,10 @@ $stickerIds = [
 if (
     $requested_message_type !== 'text'
     && $requested_message_type !== 'sticker'
+    && $requested_message_type !== 'gif'
+    && $requested_message_type !== 'image'
+    && $requested_message_type !== 'video'
+    && $requested_message_type !== 'media'
 ) {
     http_response_code(400);
     echo json_encode(["success" => false, "message" => "Unsupported message type."]);
@@ -180,6 +187,18 @@ try {
     // 2. Handle Media Upload (Image or Video)
     $uploaded_file = $_FILES['gif'] ?? ($_FILES['image'] ?? ($_FILES['video'] ?? ($_FILES['media'] ?? null)));
     $is_gif = isset($_FILES['gif']);
+    if (
+        $is_multipart
+        && in_array($requested_message_type, ['gif', 'image', 'video', 'media'], true)
+        && $uploaded_file === null
+    ) {
+        http_response_code(400);
+        echo json_encode([
+            "success" => false,
+            "message" => "No file was received. Please select the sticker or GIF again."
+        ]);
+        exit();
+    }
     if ($is_multipart && $uploaded_file) {
         if ($uploaded_file['error'] !== UPLOAD_ERR_OK) {
             $uploadErrorMessage = match ($uploaded_file['error']) {

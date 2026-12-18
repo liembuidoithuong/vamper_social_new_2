@@ -23,6 +23,12 @@ class ApiService {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          if (options.data is FormData) {
+            options.headers.remove('Content-Type');
+            options.headers.remove('content-type');
+          } else {
+            options.headers['Content-Type'] = 'application/json';
+          }
           if (options.uri.host.endsWith('ngrok-free.app') ||
               options.uri.host.endsWith('ngrok.io')) {
             options.headers['ngrok-skip-browser-warning'] = 'true';

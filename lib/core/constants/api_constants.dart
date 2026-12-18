@@ -98,7 +98,6 @@ class ApiConstants {
 
   // Headers
   static const Map<String, String> headers = {
-    'Content-Type': 'application/json',
     'Accept': 'application/json',
   };
 

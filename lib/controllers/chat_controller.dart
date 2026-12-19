@@ -499,6 +499,9 @@ class ChatController extends GetxController {
         throw StateError('GIF files must be 10 MB or smaller.'.tr);
       }
 
+      final gifFilename = gifFile.name.trim().isNotEmpty
+          ? gifFile.name
+          : 'vamper_${DateTime.now().millisecondsSinceEpoch}.gif';
       final formData = dio.FormData.fromMap({
         'conversation_id': conversationId,
         'sender_id': userId,
@@ -508,7 +511,7 @@ class ChatController extends GetxController {
         'reply_to': ?replyTo,
         'gif': dio.MultipartFile.fromBytes(
           bytes,
-          filename: gifFile.name,
+          filename: gifFilename,
         ),
       });
       final response = await _apiService.post(
@@ -560,6 +563,9 @@ class ChatController extends GetxController {
       );
       if (bytes.isEmpty) return false;
 
+      final imageFilename = imageFile.name.trim().isNotEmpty
+          ? imageFile.name
+          : 'vamper_${DateTime.now().millisecondsSinceEpoch}.jpg';
       final formData = dio.FormData.fromMap({
         'conversation_id': conversationId,
         'sender_id': userId,
@@ -569,7 +575,7 @@ class ChatController extends GetxController {
         'reply_to': ?replyTo,
         'image': dio.MultipartFile.fromBytes(
           bytes.toList(),
-          filename: imageFile.name,
+          filename: imageFilename,
         ),
       });
 

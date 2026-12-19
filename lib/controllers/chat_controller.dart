@@ -487,6 +487,14 @@ class ChatController extends GetxController {
     try {
       isSending.value = true;
       final bytes = await gifFile.readAsBytes();
+      debugPrint('GIF bytes=${bytes.length} name=${gifFile.name}');
+      Get.snackbar(
+        'Debug',
+        'GIF bytes=${bytes.length}',
+        snackPosition: SnackPosition.TOP,
+        duration: const Duration(seconds: 4),
+      );
+      if (bytes.isEmpty) return false;
       if (bytes.length > 10 * 1024 * 1024) {
         throw StateError('GIF files must be 10 MB or smaller.'.tr);
       }
@@ -543,6 +551,14 @@ class ChatController extends GetxController {
     try {
       isSending.value = true;
       final bytes = await imageFile.readAsBytes();
+      debugPrint('IMAGE bytes=${bytes.length} name=${imageFile.name}');
+      Get.snackbar(
+        'Debug',
+        'IMAGE bytes=${bytes.length}',
+        snackPosition: SnackPosition.TOP,
+        duration: const Duration(seconds: 4),
+      );
+      if (bytes.isEmpty) return false;
 
       final formData = dio.FormData.fromMap({
         'conversation_id': conversationId,

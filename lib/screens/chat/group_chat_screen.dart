@@ -13,6 +13,7 @@ import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_sticker.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
+import '../../utils/keyboard_sticker_utils.dart';
 import '../../widgets/group_inline_video.dart';
 
 class GroupChatScreen extends StatefulWidget {
@@ -115,6 +116,55 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         snackPosition: SnackPosition.BOTTOM,
       );
     }
+  }
+
+  Future<void> _sendKeyboardSticker(KeyboardInsertedContent content) async {
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) {
+      _showMediaError(
+        'Unable to read keyboard sticker',
+        'The keyboard did not provide image data.',
+      );
+      return;
+    }
+    final mimeType = keyboardStickerMimeType(content.mimeType, bytes);
+    final extension = mimeType == null
+        ? null
+        : keyboardStickerExtensionForMimeType(mimeType);
+    if (mimeType == null || extension == null) {
+      _showMediaError(
+        'Unsupported keyboard sticker',
+        'This sticker or GIF format is not supported.',
+      );
+      return;
+    }
+    final maxBytes = keyboardStickerMaxBytesForMimeType(mimeType);
+    if (bytes.length > maxBytes) {
+      _showMediaError(
+        'Keyboard sticker too large',
+        mimeType == 'image/gif'
+            ? 'GIF files must be 10 MB or smaller.'
+            : 'Sticker images must be 5 MB or smaller.',
+      );
+      return;
+    }
+
+    final file = XFile.fromData(
+      bytes,
+      name: 'keyboard_sticker.$extension',
+      mimeType: mimeType,
+    );
+    final sent = mimeType == 'image/gif'
+        ? await _controller.sendGifMessage(
+            groupId: widget.group.id,
+            gifFile: file,
+          )
+        : await _controller.sendMediaMessage(
+            groupId: widget.group.id,
+            mediaFile: file,
+            messageType: 'image',
+          );
+    if (mounted && sent) _scrollToBottom();
   }
 
   void _showMediaPicker() {
@@ -226,10 +276,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       if (bytes == null || bytes.isEmpty) {
         throw StateError('The selected document could not be read.');
       }
-      await _sendMedia(
-        XFile.fromData(bytes, name: file.name),
-        'file',
-      );
+      await _sendMedia(XFile.fromData(bytes, name: file.name), 'file');
     } catch (error) {
       if (!mounted) return;
       _showMediaError('Unable to choose document', error);
@@ -327,7 +374,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(sticker.emoji, style: const TextStyle(fontSize: 32)),
+                          Text(
+                            sticker.emoji,
+                            style: const TextStyle(fontSize: 32),
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             sticker.label,
@@ -462,8 +512,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             if (_controller.members.isEmpty) {
               return const Center(child: Text('No members found'));
             }
-            final currentUserCanManage =
-                _currentUserCanManageMembers(_controller.members);
+            final currentUserCanManage = _currentUserCanManageMembers(
+              _controller.members,
+            );
             return ListView.builder(
               itemCount: _controller.members.length,
               itemBuilder: (_, index) {
@@ -508,7 +559,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     if (_controller.currentUserId == widget.group.ownerId) return true;
     for (final member in members) {
       final memberId = int.tryParse(member['user_id']?.toString() ?? '');
-      final canManage = member['can_manage_members'] == true ||
+      final canManage =
+          member['can_manage_members'] == true ||
           member['can_manage_members']?.toString() == '1';
       if (memberId == _controller.currentUserId) return canManage;
     }
@@ -532,8 +584,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     if (rawMutedUntil.startsWith('9999')) return 'Muted permanently';
     final utcValue = rawMutedUntil.replaceFirst(' ', 'T');
     final mutedUntil = DateTime.tryParse('${utcValue}Z');
-    if (mutedUntil == null ||
-        !mutedUntil.isAfter(DateTime.now().toUtc())) {
+    if (mutedUntil == null || !mutedUntil.isAfter(DateTime.now().toUtc())) {
       return null;
     }
     return 'Muted until ${DateFormat('MMM d, HH:mm').format(mutedUntil.toLocal())}';
@@ -575,13 +626,18 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               if (isOwner)
                 ListTile(
                   leading: Icon(
-                    isAdmin ? Icons.admin_panel_settings : Icons.shield_outlined,
+                    isAdmin
+                        ? Icons.admin_panel_settings
+                        : Icons.shield_outlined,
                   ),
                   title: Text(isAdmin ? 'Remove admin role' : 'Make admin'),
                   onTap: () => Get.back(result: 'role'),
                 ),
               ListTile(
-                leading: const Icon(Icons.person_remove_outlined, color: Colors.red),
+                leading: const Icon(
+                  Icons.person_remove_outlined,
+                  color: Colors.red,
+                ),
                 title: const Text(
                   'Kick from group',
                   style: TextStyle(color: Colors.red),
@@ -606,7 +662,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           isAdmin ? 'member' : 'admin',
         );
       case 'kick':
-        await _confirmKickMember(targetId, member['full_name']?.toString() ?? 'this member');
+        await _confirmKickMember(
+          targetId,
+          member['full_name']?.toString() ?? 'this member',
+        );
     }
   }
 
@@ -647,11 +706,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       ),
     );
     if (durationSeconds == null) return;
-    await _controller.muteMember(
-      widget.group.id,
-      targetId,
-      durationSeconds,
-    );
+    await _controller.muteMember(widget.group.id, targetId, durationSeconds);
   }
 
   Future<void> _confirmKickMember(int targetId, String name) async {
@@ -733,16 +788,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Copy this invite code. They can paste it in Join with invite.'),
+              const Text(
+                'Copy this invite code. They can paste it in Join with invite.',
+              ),
               const SizedBox(height: 12),
               SelectableText(token),
             ],
           ),
           actions: [
-            TextButton(
-              onPressed: Get.back,
-              child: const Text('Close'),
-            ),
+            TextButton(onPressed: Get.back, child: const Text('Close')),
             FilledButton.icon(
               onPressed: () async {
                 try {
@@ -997,6 +1051,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             Expanded(
               child: TextField(
                 controller: _textController,
+                contentInsertionConfiguration: ContentInsertionConfiguration(
+                  allowedMimeTypes: keyboardStickerImageMimeTypes,
+                  onContentInserted: _sendKeyboardSticker,
+                ),
                 minLines: 1,
                 maxLines: 4,
                 textInputAction: TextInputAction.send,
@@ -1047,196 +1105,191 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       Colors.grey.shade700,
       0.65,
     )!;
-    final videoWidth =
-        (MediaQuery.sizeOf(context).width * 0.72).clamp(0.0, 360.0).toDouble();
+    final videoWidth = (MediaQuery.sizeOf(context).width * 0.72)
+        .clamp(0.0, 360.0)
+        .toDouble();
 
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-          onLongPress: () => _showMessageActions(message),
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.78,
-            ),
-            margin: const EdgeInsets.symmetric(vertical: 5),
-            padding: sticker
-                ? const EdgeInsets.all(6)
-                : const EdgeInsets.fromLTRB(13, 9, 13, 7),
-            decoration: sticker
-                ? null
-                : BoxDecoration(
-                    color: message.isDeleted
-                        ? Colors.grey.shade300
-                        : isMine
-                            ? theme.sentBubbleColor
-                            : theme.receivedBubbleColor,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(18),
-                      topRight: const Radius.circular(18),
-                      bottomLeft: Radius.circular(isMine ? 18 : 5),
-                      bottomRight: Radius.circular(isMine ? 5 : 18),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.045),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+        onLongPress: () => _showMessageActions(message),
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.of(context).size.width * 0.78,
+          ),
+          margin: const EdgeInsets.symmetric(vertical: 5),
+          padding: sticker
+              ? const EdgeInsets.all(6)
+              : const EdgeInsets.fromLTRB(13, 9, 13, 7),
+          decoration: sticker
+              ? null
+              : BoxDecoration(
+                  color: message.isDeleted
+                      ? Colors.grey.shade300
+                      : isMine
+                      ? theme.sentBubbleColor
+                      : theme.receivedBubbleColor,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(18),
+                    topRight: const Radius.circular(18),
+                    bottomLeft: Radius.circular(isMine ? 18 : 5),
+                    bottomRight: Radius.circular(isMine ? 5 : 18),
                   ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!isMine && message.senderName != null && !sticker)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Text(
-                      message.senderName!,
-                      style: TextStyle(
-                        color: theme.accentColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.045),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!isMine && message.senderName != null && !sticker)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    message.senderName!,
+                    style: TextStyle(
+                      color: theme.accentColor,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                if (message.messageType == 'recalled')
-                  Text(
-                    message.content ?? '[Message recalled]',
-                    style: TextStyle(
-                      color: recalledTextColor,
-                      fontStyle: FontStyle.italic,
+                ),
+              if (message.messageType == 'recalled')
+                Text(
+                  message.content ?? '[Message recalled]',
+                  style: TextStyle(
+                    color: recalledTextColor,
+                    fontStyle: FontStyle.italic,
+                  ),
+                )
+              else if (message.isDeleted)
+                Text(
+                  'Message deleted',
+                  style: TextStyle(
+                    color: recalledTextColor,
+                    fontStyle: FontStyle.italic,
+                  ),
+                )
+              else if (sticker)
+                Text(
+                  chatStickerEmoji(message.content),
+                  style: const TextStyle(fontSize: 54),
+                )
+              else if (message.messageType == 'gif' && mediaUrl != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: Image.network(
+                    mediaUrl,
+                    width: 230,
+                    height: 180,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox(
+                      width: 200,
+                      height: 120,
+                      child: Center(child: Icon(Icons.broken_image_outlined)),
                     ),
-                  )
-                else if (message.isDeleted)
-                  Text(
-                    'Message deleted',
-                    style: TextStyle(
-                      color: recalledTextColor,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  )
-                else if (sticker)
-                  Text(
-                    chatStickerEmoji(message.content),
-                    style: const TextStyle(fontSize: 54),
-                  )
-                else if (message.messageType == 'gif' && mediaUrl != null)
-                  ClipRRect(
+                  ),
+                )
+              else if (message.messageType == 'image' && mediaUrl != null)
+                InkWell(
+                  onTap: () => _openMedia(mediaUrl),
+                  borderRadius: BorderRadius.circular(13),
+                  child: ClipRRect(
                     borderRadius: BorderRadius.circular(13),
                     child: Image.network(
                       mediaUrl,
-                      width: 230,
-                      height: 180,
+                      width: 240,
+                      height: 200,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox(
-                        width: 200,
+                        width: 220,
                         height: 120,
-                        child: Center(
-                          child: Icon(Icons.broken_image_outlined),
-                        ),
+                        child: Center(child: Icon(Icons.broken_image_outlined)),
                       ),
-                    ),
-                  )
-                else if (message.messageType == 'image' && mediaUrl != null)
-                  InkWell(
-                    onTap: () => _openMedia(mediaUrl),
-                    borderRadius: BorderRadius.circular(13),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(13),
-                      child: Image.network(
-                        mediaUrl,
-                        width: 240,
-                        height: 200,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox(
-                          width: 220,
-                          height: 120,
-                          child: Center(
-                            child: Icon(Icons.broken_image_outlined),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                else if (message.messageType == 'video' && mediaUrl != null)
-                  SizedBox(
-                    width: videoWidth,
-                    height: videoWidth * 9 / 16,
-                    child: GroupInlineVideo(
-                      key: ValueKey('group-video-${message.id}'),
-                      url: mediaUrl,
-                    ),
-                  )
-                else if (message.messageType == 'file' && mediaUrl != null)
-                  _buildAttachmentTile(
-                    icon: Icons.description_outlined,
-                    title: message.mediaName ?? message.content ?? 'Document',
-                    subtitle: _formatMediaSize(message.mediaSize),
-                    color: theme.accentColor,
-                    onTap: () => _openMedia(mediaUrl),
-                  )
-                else
-                  Text(
-                    message.content ?? message.messageType,
-                    style: TextStyle(
-                      color: isMine ? Colors.white : theme.textColor,
-                      fontSize: 15,
-                      height: 1.3,
                     ),
                   ),
-                if (!sticker)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (message.isEdited)
-                          Text(
-                            'edited · ',
-                            style: TextStyle(
-                              color: isMine
-                                  ? Colors.white70
-                                  : theme.secondaryTextColor,
-                              fontSize: 10,
-                            ),
-                          ),
+                )
+              else if (message.messageType == 'video' && mediaUrl != null)
+                SizedBox(
+                  width: videoWidth,
+                  height: videoWidth * 9 / 16,
+                  child: GroupInlineVideo(
+                    key: ValueKey('group-video-${message.id}'),
+                    url: mediaUrl,
+                  ),
+                )
+              else if (message.messageType == 'file' && mediaUrl != null)
+                _buildAttachmentTile(
+                  icon: Icons.description_outlined,
+                  title: message.mediaName ?? message.content ?? 'Document',
+                  subtitle: _formatMediaSize(message.mediaSize),
+                  color: theme.accentColor,
+                  onTap: () => _openMedia(mediaUrl),
+                )
+              else
+                Text(
+                  message.content ?? message.messageType,
+                  style: TextStyle(
+                    color: isMine ? Colors.white : theme.textColor,
+                    fontSize: 15,
+                    height: 1.3,
+                  ),
+                ),
+              if (!sticker)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (message.isEdited)
                         Text(
-                          DateFormat('HH:mm').format(message.createdAt),
+                          'edited · ',
                           style: TextStyle(
-                            color: isRecalledOrDeleted
-                                ? recalledTextColor
-                                : isMine
+                            color: isMine
                                 ? Colors.white70
                                 : theme.secondaryTextColor,
                             fontSize: 10,
                           ),
                         ),
-                        if (message.reactionCount > 0) ...[
-                          const SizedBox(width: 7),
-                          Icon(
-                            Icons.favorite_rounded,
-                            size: 12,
+                      Text(
+                        DateFormat('HH:mm').format(message.createdAt),
+                        style: TextStyle(
+                          color: isRecalledOrDeleted
+                              ? recalledTextColor
+                              : isMine
+                              ? Colors.white70
+                              : theme.secondaryTextColor,
+                          fontSize: 10,
+                        ),
+                      ),
+                      if (message.reactionCount > 0) ...[
+                        const SizedBox(width: 7),
+                        Icon(
+                          Icons.favorite_rounded,
+                          size: 12,
+                          color: isMine ? Colors.white70 : theme.accentColor,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          '${message.reactionCount}',
+                          style: TextStyle(
                             color: isMine
                                 ? Colors.white70
-                                : theme.accentColor,
+                                : theme.secondaryTextColor,
+                            fontSize: 10,
                           ),
-                          const SizedBox(width: 2),
-                          Text(
-                            '${message.reactionCount}',
-                            style: TextStyle(
-                              color: isMine
-                                  ? Colors.white70
-                                  : theme.secondaryTextColor,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
+        ),
       ),
     );
   }
@@ -1270,10 +1323,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: TextStyle(color: color, fontWeight: FontWeight.w600),
                   ),
                   if (subtitle != null)
                     Text(

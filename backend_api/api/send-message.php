@@ -232,17 +232,43 @@ try {
             exit();
         }
 
+        // Do not trust the keyboard/provider filename or its declared MIME type.
+        // Gboard and other keyboards may provide opaque filenames for stickers.
+        $detectedMime = (new finfo(FILEINFO_MIME_TYPE))->file($uploaded_file['tmp_name']);
+        $allowedImageTypes = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'image/gif' => 'gif',
+        ];
         $extension = strtolower(pathinfo($uploaded_file['name'], PATHINFO_EXTENSION));
         if ($is_gif) {
             $signature = file_get_contents($uploaded_file['tmp_name'], false, null, 0, 6);
             if (
-                $extension !== 'gif'
+                $detectedMime !== 'image/gif'
                 || !in_array($signature, ['GIF87a', 'GIF89a'], true)
             ) {
                 http_response_code(400);
                 echo json_encode(["success" => false, "message" => "The selected file is not a valid GIF."]);
                 exit();
             }
+            $extension = 'gif';
+        } elseif (!$is_video) {
+            if (!isset($allowedImageTypes[$detectedMime])) {
+                http_response_code(400);
+                echo json_encode(["success" => false, "message" => "This sticker or image format is not supported. Use JPEG, PNG, WebP, or GIF."]);
+                exit();
+            }
+            // A keyboard may provide a GIF as an image attachment. Preserve it
+            // as an animated GIF instead of saving it with an unrelated suffix.
+            $extension = $allowedImageTypes[$detectedMime];
+            if ($detectedMime === 'image/gif') {
+                $is_gif = true;
+                $message_type = 'gif';
+            }
+        } else {
+            $extension = preg_replace('/[^a-z0-9]/', '', $extension);
+            if ($extension === '') $extension = 'mp4';
         }
 
         $upload_dir = $is_video ? '../uploads/videos/' : '../uploads/messages/';
@@ -254,14 +280,13 @@ try {
         $filename = $prefix . $sender_id . '_' . uniqid() . '.' . $extension;
         $target_path = $upload_dir . $filename;
 
-        if (move_uploaded_file($uploaded_file['tmp_name'], $target_path)) {
-            $message_type = $is_video ? 'video' : ($is_gif ? 'gif' : 'image');
-            $media_url = ($is_video ? 'uploads/videos/' : 'uploads/messages/') . $filename;
-            if (empty($content)) {
-                $content = $is_video ? '🎬 [Video]' : ($is_gif ? '🎞️ [GIF]' : '📷 [Photo]');
-            }
-        } elseif ($is_gif) {
-            throw new RuntimeException('Unable to save the uploaded GIF.');
+        if (!is_uploaded_file($uploaded_file['tmp_name']) || !move_uploaded_file($uploaded_file['tmp_name'], $target_path)) {
+            throw new RuntimeException('The server could not save the attachment. Check write access to the message uploads folder and try again.');
+        }
+        $message_type = $is_video ? 'video' : ($is_gif ? 'gif' : 'image');
+        $media_url = ($is_video ? 'uploads/videos/' : 'uploads/messages/') . $filename;
+        if (empty($content)) {
+            $content = $is_video ? '🎬 [Video]' : ($is_gif ? '🎞️ [GIF]' : '📷 [Photo]');
         }
     }
 

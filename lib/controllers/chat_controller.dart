@@ -165,17 +165,17 @@ class ChatController extends GetxController {
           final isCommentReview = type == 'comment_moderation_review';
           final isCommentApproved = type == 'comment_moderation_approved';
           final isPartyNotification = type?.startsWith('party') ?? false;
-          if ((isAccountLocked || isAccountUnlocked)
-              && index != latestAccountStatusIndex) {
+          if ((isAccountLocked || isAccountUnlocked) &&
+              index != latestAccountStatusIndex) {
             continue;
           }
-          if (!['follow', 'gift'].contains(type)
-              && !isAccountWarning
-              && !isAccountLocked
-              && !isAccountUnlocked
-              && !isCommentReview
-              && !isCommentApproved
-              && !isPartyNotification) {
+          if (!['follow', 'gift'].contains(type) &&
+              !isAccountWarning &&
+              !isAccountLocked &&
+              !isAccountUnlocked &&
+              !isCommentReview &&
+              !isCommentApproved &&
+              !isPartyNotification) {
             continue;
           }
 
@@ -195,11 +195,12 @@ class ChatController extends GetxController {
                 ? Colors.green.shade700
                 : Colors.pink,
             colorText: Colors.white,
-            duration: isAccountWarning
-                    || isAccountLocked
-                    || isAccountUnlocked
-                    || isCommentReview
-                    || isCommentApproved
+            duration:
+                isAccountWarning ||
+                    isAccountLocked ||
+                    isAccountUnlocked ||
+                    isCommentReview ||
+                    isCommentApproved
                 ? const Duration(seconds: 9)
                 : const Duration(seconds: 4),
           );
@@ -351,10 +352,7 @@ class ChatController extends GetxController {
     try {
       final response = await _apiService.post(
         ApiConstants.updateConversationTheme,
-        data: {
-          'conversation_id': conversationId,
-          'chat_theme_id': themeId,
-        },
+        data: {'conversation_id': conversationId, 'chat_theme_id': themeId},
       );
       if (response.data['success'] != true) {
         throw StateError(
@@ -453,7 +451,8 @@ class ChatController extends GetxController {
       );
       if (response.data['success'] != true) {
         throw StateError(
-          response.data['message']?.toString() ?? 'Unable to send this sticker.',
+          response.data['message']?.toString() ??
+              'Unable to send this sticker.',
         );
       }
 
@@ -488,12 +487,6 @@ class ChatController extends GetxController {
       isSending.value = true;
       final bytes = await gifFile.readAsBytes();
       debugPrint('GIF bytes=${bytes.length} name=${gifFile.name}');
-      Get.snackbar(
-        'Debug',
-        'GIF bytes=${bytes.length}',
-        snackPosition: SnackPosition.TOP,
-        duration: const Duration(seconds: 4),
-      );
       if (bytes.isEmpty) return false;
       if (bytes.length > 10 * 1024 * 1024) {
         throw StateError('GIF files must be 10 MB or smaller.'.tr);
@@ -509,10 +502,7 @@ class ChatController extends GetxController {
         'message_type': 'gif',
         'content': '🎞️ [GIF]',
         'reply_to': ?replyTo,
-        'gif': dio.MultipartFile.fromBytes(
-          bytes,
-          filename: gifFilename,
-        ),
+        'gif': dio.MultipartFile.fromBytes(bytes, filename: gifFilename),
       });
       final response = await _apiService.post(
         ApiConstants.sendMessage,
@@ -555,12 +545,6 @@ class ChatController extends GetxController {
       isSending.value = true;
       final bytes = await imageFile.readAsBytes();
       debugPrint('IMAGE bytes=${bytes.length} name=${imageFile.name}');
-      Get.snackbar(
-        'Debug',
-        'IMAGE bytes=${bytes.length}',
-        snackPosition: SnackPosition.TOP,
-        duration: const Duration(seconds: 4),
-      );
       if (bytes.isEmpty) return false;
 
       final imageFilename = imageFile.name.trim().isNotEmpty

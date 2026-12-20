@@ -210,11 +210,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final sent = await _chatController.sendGifMessage(
         conversationId: widget.conversation.conversationId,
         partnerId: widget.conversation.partnerId,
-        gifFile: XFile.fromData(
-          bytes,
-          name: file.name,
-          mimeType: 'image/gif',
-        ),
+        gifFile: XFile.fromData(bytes, name: file.name, mimeType: 'image/gif'),
         replyTo: replyText,
       );
       if (mounted && sent) _scrollToBottom();
@@ -231,9 +227,18 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _sendKeyboardSticker(KeyboardInsertedContent content) async {
     if (!mounted) return;
 
-    final mimeType = content.mimeType.split(';').first.trim().toLowerCase();
-    final extension = keyboardStickerExtensionForMimeType(mimeType);
-    if (extension == null) {
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) {
+      Get.snackbar(
+        'Unable to read keyboard sticker'.tr,
+        'The keyboard did not provide image data.'.tr,
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
+    final mimeType = keyboardStickerMimeType(content.mimeType, bytes);
+    if (mimeType == null) {
       Get.snackbar(
         'Unsupported keyboard sticker'.tr,
         'This keyboard sticker format is not supported.'.tr,
@@ -241,12 +246,11 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       return;
     }
-
-    final bytes = content.data;
-    if (bytes == null || bytes.isEmpty) {
+    final extension = keyboardStickerExtensionForMimeType(mimeType);
+    if (extension == null) {
       Get.snackbar(
-        'Unable to read keyboard sticker'.tr,
-        'The keyboard did not provide image data.'.tr,
+        'Unsupported keyboard sticker'.tr,
+        'This keyboard sticker format is not supported.'.tr,
         snackPosition: SnackPosition.BOTTOM,
       );
       return;
@@ -900,9 +904,7 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(kToolbarHeight),
         child: Obx(() {
-          final theme = chatThemeForId(
-            _chatController.activeChatThemeId.value,
-          );
+          final theme = chatThemeForId(_chatController.activeChatThemeId.value);
           return AppBar(
             backgroundColor: theme.headerColor,
             elevation: 1,
@@ -1014,43 +1016,48 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Obx(() {
         final theme = chatThemeForId(_chatController.activeChatThemeId.value);
         return ColoredBox(
-        color: theme.backgroundColor,
-        child: Stack(
-        children: [
-          Column(
+          color: theme.backgroundColor,
+          child: Stack(
             children: [
-              // Messages List
-              Expanded(
-                child: Obx(() {
-                  if (_chatController.isLoadingMessages.value &&
-                      _chatController.messages.isEmpty) {
-                    return Center(
-                      child: CircularProgressIndicator(color: theme.accentColor),
-                    );
-                  }
+              Column(
+                children: [
+                  // Messages List
+                  Expanded(
+                    child: Obx(() {
+                      if (_chatController.isLoadingMessages.value &&
+                          _chatController.messages.isEmpty) {
+                        return Center(
+                          child: CircularProgressIndicator(
+                            color: theme.accentColor,
+                          ),
+                        );
+                      }
 
-                  if (_chatController.messages.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 70,
-                            height: 70,
-                            decoration: BoxDecoration(
-                              gradient: photoUrl == null
-                                  ? AppColors.primaryGradient
-                                  : null,
-                              shape: BoxShape.circle,
-                            ),
-                            child: ClipOval(
-                              child: photoUrl != null
-                                  ? Image.network(
-                                      photoUrl,
-                                      fit: BoxFit.cover,
-                                      errorBuilder:
-                                          (context, error, stackTrace) =>
-                                              Container(
+                      if (_chatController.messages.isEmpty) {
+                        return Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 70,
+                                height: 70,
+                                decoration: BoxDecoration(
+                                  gradient: photoUrl == null
+                                      ? AppColors.primaryGradient
+                                      : null,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: ClipOval(
+                                  child: photoUrl != null
+                                      ? Image.network(
+                                          photoUrl,
+                                          fit: BoxFit.cover,
+                                          errorBuilder:
+                                              (
+                                                context,
+                                                error,
+                                                stackTrace,
+                                              ) => Container(
                                                 decoration: const BoxDecoration(
                                                   gradient:
                                                       AppColors.primaryGradient,
@@ -1061,198 +1068,195 @@ class _ChatScreenState extends State<ChatScreen> {
                                                   color: Colors.white,
                                                 ),
                                               ),
-                                    )
-                                  : const Icon(
-                                      Icons.person,
-                                      size: 38,
-                                      color: Colors.white,
-                                    ),
+                                        )
+                                      : const Icon(
+                                          Icons.person,
+                                          size: 38,
+                                          color: Colors.white,
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'You matched with ${widget.conversation.partnerName}! 🎉',
+                                style: TextStyle(
+                                  color: theme.headerTextColor,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Say hi or send a photo to start the conversation.',
+                                style: TextStyle(
+                                  color: theme.secondaryTextColor,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      return ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: _chatController.messages.length,
+                        itemBuilder: (context, index) {
+                          final msg = _chatController.messages[index];
+                          final isMe =
+                              msg.senderId ==
+                              _authController.currentUser.value?.id.toString();
+                          return GestureDetector(
+                            onLongPress: () => _showMessageOptions(msg, isMe),
+                            child: _buildMessageBubble(msg, isMe),
+                          );
+                        },
+                      );
+                    }),
+                  ),
+
+                  // Quote Reply Preview Banner
+                  if (_replyingTo != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      color: theme.composerColor,
+                      child: Row(
+                        children: [
+                          Icon(Icons.reply, color: theme.accentColor, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Replying to: ${_replyingTo!.content}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: theme.secondaryTextColor,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'You matched with ${widget.conversation.partnerName}! 🎉',
-                            style: TextStyle(
-                              color: theme.headerTextColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Say hi or send a photo to start the conversation.',
-                            style: TextStyle(
+                          IconButton(
+                            icon: Icon(
+                              Icons.close,
+                              size: 18,
                               color: theme.secondaryTextColor,
-                              fontSize: 12,
                             ),
+                            onPressed: () => setState(() => _replyingTo = null),
                           ),
                         ],
                       ),
-                    );
-                  }
+                    ),
 
-                  return ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _chatController.messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = _chatController.messages[index];
-                      final isMe =
-                          msg.senderId ==
-                          _authController.currentUser.value?.id.toString();
-                      return GestureDetector(
-                        onLongPress: () => _showMessageOptions(msg, isMe),
-                        child: _buildMessageBubble(msg, isMe),
-                      );
-                    },
-                  );
-                }),
-              ),
-
-              // Quote Reply Preview Banner
-              if (_replyingTo != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  color: theme.composerColor,
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.reply,
-                        color: theme.accentColor,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Replying to: ${_replyingTo!.content}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: theme.secondaryTextColor,
+                  // Input Bar
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    color: theme.composerColor,
+                    child: SafeArea(
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              Icons.add_photo_alternate_rounded,
+                              color: theme.accentColor,
+                              size: 26,
+                            ),
+                            onPressed: _showMediaPickerModal,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close,
-                          size: 18,
-                          color: theme.secondaryTextColor,
-                        ),
-                        onPressed: () => setState(() => _replyingTo = null),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // Input Bar
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                color: theme.composerColor,
-                child: SafeArea(
-                  child: Row(
-                    children: [
-                      IconButton(
-                        icon: Icon(
-                          Icons.add_photo_alternate_rounded,
-                          color: theme.accentColor,
-                          size: 26,
-                        ),
-                        onPressed: _showMediaPickerModal,
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.sentiment_satisfied_alt_rounded,
-                          color: Colors.amber,
-                          size: 26,
-                        ),
-                        onPressed: _showEmojiPickerModal,
-                      ),
-                      IconButton(
-                        tooltip: 'Send a gift',
-                        icon: const Icon(
-                          Icons.card_giftcard_rounded,
-                          color: Colors.pinkAccent,
-                          size: 25,
-                        ),
-                        onPressed: _showGiftPicker,
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _textController,
-                          contentInsertionConfiguration:
-                              ContentInsertionConfiguration(
-                                allowedMimeTypes:
-                                    keyboardStickerImageMimeTypes,
-                                onContentInserted: (content) =>
-                                    unawaited(_sendKeyboardSticker(content)),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.sentiment_satisfied_alt_rounded,
+                              color: Colors.amber,
+                              size: 26,
+                            ),
+                            onPressed: _showEmojiPickerModal,
+                          ),
+                          IconButton(
+                            tooltip: 'Send a gift',
+                            icon: const Icon(
+                              Icons.card_giftcard_rounded,
+                              color: Colors.pinkAccent,
+                              size: 25,
+                            ),
+                            onPressed: _showGiftPicker,
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _textController,
+                              contentInsertionConfiguration:
+                                  ContentInsertionConfiguration(
+                                    allowedMimeTypes:
+                                        keyboardStickerImageMimeTypes,
+                                    onContentInserted: (content) => unawaited(
+                                      _sendKeyboardSticker(content),
+                                    ),
+                                  ),
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (_) => _handleSendText(),
+                              decoration: InputDecoration(
+                                hintText: 'Type a message...',
+                                hintStyle: TextStyle(
+                                  fontSize: 14,
+                                  color: theme.secondaryTextColor,
+                                ),
+                                filled: true,
+                                fillColor: theme.backgroundColor,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: BorderSide.none,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
                               ),
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => _handleSendText(),
-                          decoration: InputDecoration(
-                            hintText: 'Type a message...',
-                            hintStyle: TextStyle(
-                              fontSize: 14,
-                              color: theme.secondaryTextColor,
-                            ),
-                            filled: true,
-                            fillColor: theme.backgroundColor,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(24),
-                              borderSide: BorderSide.none,
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
+                              style: TextStyle(color: theme.headerTextColor),
                             ),
                           ),
-                          style: TextStyle(color: theme.headerTextColor),
-                        ),
+                          const SizedBox(width: 8),
+                          Obx(() {
+                            return _chatController.isSending.value
+                                ? SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: theme.accentColor,
+                                    ),
+                                  )
+                                : IconButton(
+                                    icon: Icon(
+                                      Icons.send_rounded,
+                                      color: theme.accentColor,
+                                      size: 28,
+                                    ),
+                                    onPressed: _handleSendText,
+                                  );
+                          }),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Obx(() {
-                        return _chatController.isSending.value
-                            ? SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: theme.accentColor,
-                                ),
-                              )
-                            : IconButton(
-                                icon: Icon(
-                                  Icons.send_rounded,
-                                  color: theme.accentColor,
-                                  size: 28,
-                                ),
-                                onPressed: _handleSendText,
-                              );
-                      }),
-                    ],
+                    ),
+                  ),
+                ],
+              ),
+              if (_activeGiftEffect?.gift != null)
+                Positioned.fill(
+                  child: GestureDetector(
+                    onTap: _dismissGiftEffect,
+                    child: GiftCelebrationOverlay(
+                      key: ValueKey(_activeGiftEffect!.id),
+                      gift: _activeGiftEffect!.gift!,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
-          if (_activeGiftEffect?.gift != null)
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: _dismissGiftEffect,
-                child: GiftCelebrationOverlay(
-                  key: ValueKey(_activeGiftEffect!.id),
-                  gift: _activeGiftEffect!.gift!,
-                ),
-              ),
-            ),
-        ],
-      ),
         );
       }),
     );
@@ -1522,9 +1526,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             style: TextStyle(
                               color: msg.messageType == 'recalled'
                                   ? theme.secondaryTextColor
-                                  : (isMe
-                                        ? Colors.white
-                                        : theme.textColor),
+                                  : (isMe ? Colors.white : theme.textColor),
                               fontSize: 14,
                               fontStyle: msg.messageType == 'recalled'
                                   ? FontStyle.italic

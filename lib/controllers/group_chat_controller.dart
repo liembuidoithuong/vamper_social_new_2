@@ -17,8 +17,7 @@ class GroupChatController extends GetxController {
 
   final RxList<GroupChatModel> groups = <GroupChatModel>[].obs;
   final RxList<GroupMessageModel> messages = <GroupMessageModel>[].obs;
-  final RxList<Map<String, dynamic>> members =
-      <Map<String, dynamic>>[].obs;
+  final RxList<Map<String, dynamic>> members = <Map<String, dynamic>>[].obs;
   final RxBool isLoading = false.obs;
   final RxBool isSending = false.obs;
   final RxString activeThemeId = 'classic'.obs;
@@ -243,7 +242,9 @@ class GroupChatController extends GetxController {
             Map<String, dynamic>.from(item as Map),
           );
           if (message.id > _lastMessageId) _lastMessageId = message.id;
-          final index = messages.indexWhere((element) => element.id == message.id);
+          final index = messages.indexWhere(
+            (element) => element.id == message.id,
+          );
           if (index >= 0) {
             messages[index] = message;
           } else {
@@ -275,16 +276,13 @@ class GroupChatController extends GetxController {
   }) async {
     final trimmedContent = content.trim();
     if (trimmedContent.isEmpty && messageType == 'text') return false;
-    return _sendMessagePayload(
-      groupId,
-      {
-        'action': 'send_message',
-        'group_id': groupId,
-        'content': trimmedContent,
-        'message_type': messageType,
-        'reply_to_message_id': replyToMessageId,
-      },
-    );
+    return _sendMessagePayload(groupId, {
+      'action': 'send_message',
+      'group_id': groupId,
+      'content': trimmedContent,
+      'message_type': messageType,
+      'reply_to_message_id': replyToMessageId,
+    });
   }
 
   Future<bool> sendGifMessage({
@@ -305,7 +303,14 @@ class GroupChatController extends GetxController {
         'group_id': groupId,
         'message_type': 'gif',
         'content': '🎞️ [GIF]',
-        'gif': dio.MultipartFile.fromBytes(bytes, filename: gifFile.name),
+        // Use the same generic attachment field as the rest of group uploads;
+        // the endpoint routes this to its GIF validator from message_type.
+        'media': dio.MultipartFile.fromBytes(
+          bytes,
+          filename: gifFile.name.trim().isNotEmpty
+              ? gifFile.name
+              : 'vamper_${DateTime.now().millisecondsSinceEpoch}.gif',
+        ),
       });
       return _sendMessagePayload(groupId, formData);
     } catch (error) {
@@ -347,10 +352,7 @@ class GroupChatController extends GetxController {
         'group_id': groupId,
         'message_type': messageType,
         'content': content,
-        'media': dio.MultipartFile.fromBytes(
-          bytes,
-          filename: mediaFile.name,
-        ),
+        'media': dio.MultipartFile.fromBytes(bytes, filename: mediaFile.name),
       });
       return _sendMessagePayload(groupId, formData);
     } catch (error) {
@@ -382,15 +384,15 @@ class GroupChatController extends GetxController {
       );
       return false;
     } catch (error) {
-      final responseData =
-          error is dio.DioException ? error.response?.data : null;
+      final responseData = error is dio.DioException
+          ? error.response?.data
+          : null;
       final responseMessage = responseData is Map
           ? responseData['message']?.toString()
           : null;
       Get.snackbar(
         'Unable to send',
-        responseMessage ??
-            error.toString().replaceFirst('Bad state: ', ''),
+        responseMessage ?? error.toString().replaceFirst('Bad state: ', ''),
         snackPosition: SnackPosition.BOTTOM,
       );
       return false;
@@ -524,15 +526,15 @@ class GroupChatController extends GetxController {
       await fetchGroups();
       return true;
     } catch (error) {
-      final responseData =
-          error is dio.DioException ? error.response?.data : null;
+      final responseData = error is dio.DioException
+          ? error.response?.data
+          : null;
       final responseMessage = responseData is Map
           ? responseData['message']?.toString()
           : null;
       Get.snackbar(
         'Unable to recall message',
-        responseMessage ??
-            error.toString().replaceFirst('Bad state: ', ''),
+        responseMessage ?? error.toString().replaceFirst('Bad state: ', ''),
         snackPosition: SnackPosition.BOTTOM,
       );
       return false;
@@ -596,11 +598,7 @@ class GroupChatController extends GetxController {
     return false;
   }
 
-  Future<bool> muteMember(
-    int groupId,
-    int targetUserId,
-    int durationSeconds,
-  ) {
+  Future<bool> muteMember(int groupId, int targetUserId, int durationSeconds) {
     return _submitMemberAction(
       groupId: groupId,
       targetUserId: targetUserId,
@@ -668,10 +666,7 @@ class GroupChatController extends GetxController {
     if (inviteToken.isEmpty) return null;
     final response = await _apiService.post(
       ApiConstants.groupChat,
-      data: {
-        'action': 'join',
-        'invite_token': inviteToken,
-      },
+      data: {'action': 'join', 'invite_token': inviteToken},
     );
     if (response.data['success'] == true) {
       return Map<String, dynamic>.from(response.data as Map);

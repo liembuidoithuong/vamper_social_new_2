@@ -684,6 +684,12 @@ try {
                 ? $requestedMessageType : 'text';
             $gifUpload = $_FILES['gif'] ?? null;
             $mediaUpload = $_FILES['media'] ?? null;
+            // Accept GIFs from both the legacy `gif` field and the common
+            // group attachment field used by current Flutter clients.
+            if ($gifUpload === null && $messageType === 'gif' && $mediaUpload !== null) {
+                $gifUpload = $mediaUpload;
+                $mediaUpload = null;
+            }
             if ($gifUpload !== null && $mediaUpload !== null) {
                 groupRespond(400, ['success' => false, 'message' => 'Send one attachment at a time.']);
             }

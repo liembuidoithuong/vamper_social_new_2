@@ -122,16 +122,34 @@ class GroupChatController extends GetxController {
     required int groupId,
     required String title,
     required String description,
+    XFile? photo,
   }) async {
     try {
+      Map<String, dynamic> payload = {
+        'action': 'update',
+        'group_id': groupId,
+        'title': title.trim(),
+        'description': description.trim(),
+      };
+      dynamic requestPayload = payload;
+      if (photo != null) {
+        final bytes = await photo.readAsBytes();
+        if (bytes.isEmpty) {
+          throw StateError('The selected group photo could not be read.');
+        }
+        requestPayload = dio.FormData.fromMap({
+          ...payload,
+          'photo': dio.MultipartFile.fromBytes(
+            bytes,
+            filename: photo.name.trim().isNotEmpty
+                ? photo.name
+                : 'group_${groupId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+          ),
+        });
+      }
       final response = await _apiService.post(
         ApiConstants.groupChat,
-        data: {
-          'action': 'update',
-          'group_id': groupId,
-          'title': title.trim(),
-          'description': description.trim(),
-        },
+        data: requestPayload,
       );
       if (response.data['success'] != true) {
         throw StateError(

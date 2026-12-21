@@ -409,8 +409,42 @@ try {
 
         case 'update':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
-            if (!$membership['can_change_info'] && !$isOwner) {
+            $canChangeInfo = $isOwner
+                || ($membership['role'] === 'admin' && (int)$membership['can_change_info'] === 1);
+            if (!$canChangeInfo) {
                 groupRespond(403, ['success' => false, 'message' => 'You cannot change group information.']);
+            }
+            $photoUpload = $_FILES['photo'] ?? null;
+            if ($photoUpload !== null) {
+                if (($photoUpload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    groupRespond(400, ['success' => false, 'message' => 'The selected group photo could not be uploaded.']);
+                }
+                if ((int)$photoUpload['size'] > 5 * 1024 * 1024) {
+                    groupRespond(413, ['success' => false, 'message' => 'Group photos must be 5 MB or smaller.']);
+                }
+                $detectedMime = (new finfo(FILEINFO_MIME_TYPE))->file($photoUpload['tmp_name']);
+                $imageTypes = [
+                    'image/jpeg' => 'jpg',
+                    'image/png' => 'png',
+                    'image/webp' => 'webp',
+                ];
+                if (!isset($imageTypes[$detectedMime])) {
+                    groupRespond(400, ['success' => false, 'message' => 'Use a JPEG, PNG, or WebP group photo.']);
+                }
+                $uploadDirectory = dirname(__DIR__) . '/uploads/groups';
+                if (
+                    !is_dir($uploadDirectory)
+                    && !mkdir($uploadDirectory, 0775, true)
+                    && !is_dir($uploadDirectory)
+                ) {
+                    throw new RuntimeException('Unable to prepare the group photo directory.');
+                }
+                $filename = 'group_' . $groupId . '_' . bin2hex(random_bytes(12)) . '.' . $imageTypes[$detectedMime];
+                $targetPath = $uploadDirectory . DIRECTORY_SEPARATOR . $filename;
+                if (!is_uploaded_file($photoUpload['tmp_name']) || !move_uploaded_file($photoUpload['tmp_name'], $targetPath)) {
+                    throw new RuntimeException('Unable to save the group photo.');
+                }
+                $data['photo_url'] = 'uploads/groups/' . $filename;
             }
             if (array_key_exists('title', $data)) {
                 $title = trim((string)$data['title']);

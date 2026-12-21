@@ -32,10 +32,16 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   final AuthController _authController = Get.find<AuthController>();
   late final GroupChatController _controller;
   bool _isStarting = true;
+  late String _displayTitle;
+  late String _displayDescription;
+  String? _displayPhotoUrl;
 
   @override
   void initState() {
     super.initState();
+    _displayTitle = widget.group.title;
+    _displayDescription = widget.group.description ?? '';
+    _displayPhotoUrl = widget.group.photoUrl;
     _controller = Get.put(GroupChatController());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -555,6 +561,197 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     );
   }
 
+  bool _canChangeGroupInfo() {
+    if (_controller.currentUserId == widget.group.ownerId) return true;
+    for (final member in _controller.members) {
+      final memberId = int.tryParse(member['user_id']?.toString() ?? '');
+      if (memberId != _controller.currentUserId) continue;
+      final role = member['role']?.toString();
+      final canChange = member['can_change_info'] == true ||
+          member['can_change_info']?.toString() == '1';
+      return role == 'admin' || canChange;
+    }
+    return false;
+  }
+
+  Future<void> _showGroupInfo() async {
+    await _controller.fetchMembers(widget.group.id);
+    if (!mounted) return;
+    final canChange = _canChangeGroupInfo();
+    final titleController = TextEditingController(text: _displayTitle);
+    final descriptionController =
+        TextEditingController(text: _displayDescription);
+    XFile? selectedPhoto;
+    Get.bottomSheet(
+      SafeArea(
+        child: StatefulBuilder(
+          builder: (context, setSheetState) {
+            final photoUrl = _authController.getFullImageUrl(_displayPhotoUrl);
+            return Container(
+              constraints: const BoxConstraints(maxHeight: 620),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: canChange
+                          ? () async {
+                              final photo = await _picker.pickImage(
+                                source: ImageSource.gallery,
+                                imageQuality: 85,
+                              );
+                              if (photo != null) {
+                                setSheetState(() => selectedPhoto = photo);
+                              }
+                            }
+                          : null,
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          CircleAvatar(
+                            radius: 48,
+                            backgroundColor: AppColors.primary,
+                            backgroundImage:
+                                photoUrl == null ? null : NetworkImage(photoUrl),
+                            child: photoUrl == null
+                                ? Text(
+                                    _displayTitle.isEmpty
+                                        ? '?'
+                                        : _displayTitle.trim()[0].toUpperCase(),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          if (canChange)
+                            Container(
+                              decoration: const BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              padding: const EdgeInsets.all(6),
+                              child: const Icon(
+                                Icons.camera_alt,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (selectedPhoto != null)
+                      Text(
+                        selectedPhoto!.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.grey.shade600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    if (canChange) ...[
+                      TextField(
+                        controller: titleController,
+                        decoration: const InputDecoration(
+                          labelText: 'Group name',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: descriptionController,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Description',
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            final title = titleController.text.trim();
+                            if (title.isEmpty) return;
+                            final saved = await _controller.updateGroupInfo(
+                              groupId: widget.group.id,
+                              title: title,
+                              description: descriptionController.text.trim(),
+                              photo: selectedPhoto,
+                            );
+                            if (!saved) return;
+                            final updated = await _controller.getGroup(
+                              widget.group.id,
+                            );
+                            if (!mounted) return;
+                            setState(() {
+                              _displayTitle = title;
+                              _displayDescription =
+                                  descriptionController.text.trim();
+                              _displayPhotoUrl =
+                                  updated?['photo_url']?.toString() ??
+                                      _displayPhotoUrl;
+                            });
+                            Get.back();
+                          },
+                          child: const Text('Save changes'),
+                        ),
+                      ),
+                    ] else ...[
+                      Text(
+                        _displayTitle,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (_displayDescription.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            _displayDescription,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey.shade700),
+                          ),
+                        ),
+                    ],
+                    const Divider(height: 28),
+                    ListTile(
+                      leading: const Icon(Icons.people_alt_outlined),
+                      title: const Text('Members'),
+                      subtitle: Text('${_controller.members.length} members'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        Get.back();
+                        _showMembers();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+      isScrollControlled: true,
+    );
+  }
+
   bool _currentUserCanManageMembers(List<Map<String, dynamic>> members) {
     if (_controller.currentUserId == widget.group.ownerId) return true;
     for (final member in members) {
@@ -867,53 +1064,66 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           foregroundColor: theme.headerTextColor,
           elevation: 0,
           titleSpacing: 0,
-          title: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: const BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  widget.group.title.isEmpty
-                      ? '?'
-                      : widget.group.title.trim()[0].toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
+          title: InkWell(
+            onTap: _showGroupInfo,
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    shape: BoxShape.circle,
                   ),
+                  alignment: Alignment.center,
+                  child: _displayPhotoUrl == null
+                      ? Text(
+                          _displayTitle.isEmpty
+                              ? '?'
+                              : _displayTitle.trim()[0].toUpperCase(),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        )
+                      : ClipOval(
+                          child: Image.network(
+                            _authController
+                                .getFullImageUrl(_displayPhotoUrl)!,
+                            width: 38,
+                            height: 38,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.group.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Obx(
-                      () => Text(
-                        '${_controller.members.length} members',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: theme.secondaryTextColor,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
-                  ],
+                      Obx(
+                        () => Text(
+                          '${_controller.members.length} members',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: theme.secondaryTextColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             IconButton(

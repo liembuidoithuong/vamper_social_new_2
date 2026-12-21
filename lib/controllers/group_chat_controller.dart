@@ -18,6 +18,8 @@ class GroupChatController extends GetxController {
   final RxList<GroupChatModel> groups = <GroupChatModel>[].obs;
   final RxList<GroupMessageModel> messages = <GroupMessageModel>[].obs;
   final RxList<Map<String, dynamic>> members = <Map<String, dynamic>>[].obs;
+  final RxList<Map<String, dynamic>> joinRequests =
+      <Map<String, dynamic>>[].obs;
   final RxBool isLoading = false.obs;
   final RxBool isSending = false.obs;
   final RxString activeThemeId = 'classic'.obs;
@@ -222,6 +224,55 @@ class GroupChatController extends GetxController {
       members.value = (response.data['data'] as List? ?? const [])
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
+    }
+  }
+
+  Future<void> fetchJoinRequests(int groupId) async {
+    final response = await _apiService.post(
+      ApiConstants.groupChat,
+      data: {'action': 'join_requests', 'group_id': groupId},
+    );
+    if (response.data['success'] == true) {
+      joinRequests.value = (response.data['data'] as List? ?? const [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+    } else {
+      joinRequests.clear();
+    }
+  }
+
+  Future<bool> reviewJoinRequest({
+    required int groupId,
+    required int targetUserId,
+    required String decision,
+  }) async {
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'review_join_request',
+          'group_id': groupId,
+          'target_user_id': targetUserId,
+          'decision': decision,
+        },
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'Could not review the join request.',
+        );
+      }
+      await fetchJoinRequests(groupId);
+      await fetchMembers(groupId);
+      await fetchGroups();
+      return true;
+    } catch (error) {
+      Get.snackbar(
+        'Unable to review request',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
     }
   }
 
@@ -621,11 +672,15 @@ class GroupChatController extends GetxController {
     return response.data['success'] == true;
   }
 
-  Future<bool> leaveGroup(int groupId) async {
+  Future<bool> leaveGroup(int groupId, {bool preventReinvite = false}) async {
     try {
       final response = await _apiService.post(
         ApiConstants.groupChat,
-        data: {'action': 'leave', 'group_id': groupId},
+        data: {
+          'action': 'leave',
+          'group_id': groupId,
+          'prevent_reinvite': preventReinvite,
+        },
       );
       if (response.data['success'] != true) {
         throw StateError(
@@ -648,19 +703,40 @@ class GroupChatController extends GetxController {
   }
 
   Future<bool> addMember(int groupId, int targetUserId) async {
-    final response = await _apiService.post(
-      ApiConstants.groupChat,
-      data: {
-        'action': 'add_member',
-        'group_id': groupId,
-        'target_user_id': targetUserId,
-      },
-    );
-    if (response.data['success'] == true) {
-      await fetchMembers(groupId);
-      return true;
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {
+          'action': 'add_member',
+          'group_id': groupId,
+          'target_user_id': targetUserId,
+        },
+      );
+      if (response.data['success'] == true) {
+        await fetchMembers(groupId);
+        await fetchGroups();
+        return true;
+      }
+      throw StateError(
+        response.data['message']?.toString() ??
+            'The server did not add this member.',
+      );
+    } catch (error) {
+      final responseData = error is dio.DioException
+          ? error.response?.data
+          : null;
+      final responseMessage = responseData is Map
+          ? responseData['message']?.toString()
+          : null;
+      Get.snackbar(
+        'Unable to add member',
+        responseMessage ??
+            error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return false;
     }
-    return false;
   }
 
   Future<bool> muteMember(int groupId, int targetUserId, int durationSeconds) {
@@ -729,19 +805,36 @@ class GroupChatController extends GetxController {
 
   Future<Map<String, dynamic>?> joinWithInvite(String inviteToken) async {
     if (inviteToken.isEmpty) return null;
-    final response = await _apiService.post(
-      ApiConstants.groupChat,
-      data: {'action': 'join', 'invite_token': inviteToken},
-    );
-    if (response.data['success'] == true) {
-      return Map<String, dynamic>.from(response.data as Map);
+    try {
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: {'action': 'join', 'invite_token': inviteToken},
+      );
+      if (response.data['success'] == true) {
+        await fetchGroups();
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+      Get.snackbar(
+        'Unable to join',
+        response.data['message']?.toString() ?? 'Invite is invalid.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return null;
+    } catch (error) {
+      final responseData = error is dio.DioException
+          ? error.response?.data
+          : null;
+      final responseMessage = responseData is Map
+          ? responseData['message']?.toString()
+          : null;
+      Get.snackbar(
+        'Unable to join',
+        responseMessage ?? error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+        duration: const Duration(seconds: 8),
+      );
+      return null;
     }
-    Get.snackbar(
-      'Unable to join',
-      response.data['message']?.toString() ?? 'Invite is invalid.',
-      snackPosition: SnackPosition.BOTTOM,
-    );
-    return null;
   }
 
   Future<bool> setRole(int groupId, int targetUserId, String role) async {

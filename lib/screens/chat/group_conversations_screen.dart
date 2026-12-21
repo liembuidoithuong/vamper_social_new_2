@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../app/theme/app_colors.dart';
+import '../../controllers/auth_controller.dart';
 import '../../controllers/group_chat_controller.dart';
 import '../../models/chat_theme.dart';
 import '../../models/group_chat_model.dart';
@@ -13,6 +14,7 @@ class GroupConversationsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = Get.put(GroupChatController());
+    final authController = Get.find<AuthController>();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Group chats'),
@@ -118,24 +120,32 @@ class GroupConversationsScreen extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 54,
-                            height: 54,
-                            decoration: const BoxDecoration(
-                              gradient: AppColors.primaryGradient,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              group.title.isEmpty
-                                  ? '?'
-                                  : group.title.trim()[0].toUpperCase(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 19,
-                              ),
-                            ),
+                          Builder(
+                            builder: (_) {
+                              final photoUrl =
+                                  authController.getFullImageUrl(group.photoUrl);
+                              return CircleAvatar(
+                                radius: 27,
+                                backgroundColor: AppColors.primary,
+                                backgroundImage: photoUrl == null
+                                    ? null
+                                    : NetworkImage(photoUrl),
+                                child: photoUrl == null
+                                    ? Text(
+                                        group.title.isEmpty
+                                            ? '?'
+                                            : group.title
+                                                .trim()[0]
+                                                .toUpperCase(),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 19,
+                                        ),
+                                      )
+                                    : null,
+                              );
+                            },
                           ),
                           const SizedBox(width: 13),
                           Expanded(
@@ -326,22 +336,48 @@ class GroupConversationsScreen extends StatelessWidget {
     GroupChatModel group,
     GroupChatController controller,
   ) async {
-    final confirmed = await Get.defaultDialog<bool>(
-      title: 'Leave group?',
-      middleText:
-          'You will leave “${group.title}” and stop receiving its messages.',
-      confirm: ElevatedButton(
-        onPressed: () => Get.back(result: true),
-        child: const Text('Leave'),
-      ),
-      cancel: TextButton(
-        onPressed: () => Get.back(result: false),
-        child: const Text('Cancel'),
+    var preventReinvite = false;
+    final confirmed = await Get.dialog<bool>(
+      StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Leave group?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'You will leave “${group.title}” and stop receiving its messages.',
+              ),
+              CheckboxListTile(
+                value: preventReinvite,
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Do not let admins invite me back'),
+                onChanged: (value) {
+                  setDialogState(() => preventReinvite = value ?? false);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(result: false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Get.back(result: true),
+              child: const Text('Leave'),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true) return;
 
-    final left = await controller.leaveGroup(group.id);
+    final left = await controller.leaveGroup(
+      group.id,
+      preventReinvite: preventReinvite,
+    );
     if (left) {
       Get.snackbar(
         'You left the group',

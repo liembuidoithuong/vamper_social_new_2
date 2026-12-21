@@ -53,11 +53,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Uri? _groupPhotoUri(String? photoUrl) {
-    if (photoUrl == null || photoUrl.trim().isEmpty) return null;
-    final value = photoUrl.trim();
-    final uri = Uri.tryParse(value);
-    if (uri != null && uri.hasScheme) return uri;
-    return Uri.parse(ApiConstants.baseUrl).resolve('../$value');
+    final resolved = _authController.getFullImageUrl(photoUrl);
+    if (resolved == null || resolved.isEmpty) return null;
+    return Uri.tryParse(resolved);
   }
 
   Future<void> _showGroupInfo() async {
@@ -900,6 +898,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _showGroupActions() async {
+    final canAddMembers =
+        _controller.currentUserId == widget.group.ownerId ||
+        const {'owner', 'admin'}
+            .contains(widget.group.role.toLowerCase());
     final action = await Get.bottomSheet<String>(
       SafeArea(
         child: Container(
@@ -915,11 +917,18 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 title: const Text('Invite link'),
                 onTap: () => Get.back(result: 'invite'),
               ),
-              ListTile(
-                leading: const Icon(Icons.person_add_alt_1_rounded),
-                title: const Text('Add member'),
-                onTap: () => Get.back(result: 'add'),
-              ),
+              if (canAddMembers)
+                ListTile(
+                  leading: const Icon(Icons.person_add_alt_1_rounded),
+                  title: const Text('Add member'),
+                  onTap: () => Get.back(result: 'add'),
+                ),
+              if (canAddMembers)
+                ListTile(
+                  leading: const Icon(Icons.how_to_reg_outlined),
+                  title: const Text('Join requests'),
+                  onTap: () => Get.back(result: 'join_requests'),
+                ),
               ListTile(
                 leading: const Icon(Icons.logout_rounded),
                 title: const Text('Leave group'),
@@ -932,13 +941,111 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     );
 
     if (action == 'leave') {
-      final left = await _controller.leaveGroup(widget.group.id);
+      var preventReinvite = false;
+      final shouldLeave = await Get.dialog<bool>(
+        StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Leave group?'),
+            content: CheckboxListTile(
+              value: preventReinvite,
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Do not let admins invite me back'),
+              onChanged: (value) {
+                setDialogState(() => preventReinvite = value ?? false);
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(result: false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Get.back(result: true),
+                child: const Text('Leave'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (shouldLeave != true) return;
+      final left = await _controller.leaveGroup(
+        widget.group.id,
+        preventReinvite: preventReinvite,
+      );
       if (left && mounted) Get.back();
     } else if (action == 'invite') {
       await _showInviteLink();
     } else if (action == 'add') {
       await _addMemberDialog();
+    } else if (action == 'join_requests') {
+      await _showJoinRequests();
     }
+  }
+
+  Future<void> _showJoinRequests() async {
+    await _controller.fetchJoinRequests(widget.group.id);
+    if (!mounted) return;
+    await Get.dialog<void>(
+      AlertDialog(
+        title: const Text('Join requests'),
+        content: SizedBox(
+          width: 380,
+          height: 420,
+          child: Obx(() {
+            if (_controller.joinRequests.isEmpty) {
+              return const Center(child: Text('No pending requests'));
+            }
+            return ListView.builder(
+              itemCount: _controller.joinRequests.length,
+              itemBuilder: (_, index) {
+                final request = _controller.joinRequests[index];
+                final name =
+                    request['full_name']?.toString() ?? 'Requested user';
+                final targetId = int.tryParse(
+                  request['user_id']?.toString() ?? '',
+                );
+                if (targetId == null) return const SizedBox.shrink();
+                return ListTile(
+                  title: Text(name),
+                  subtitle: Text(
+                    request['public_user_id']?.toString().isNotEmpty == true
+                        ? 'ID ${request['public_user_id']}'
+                        : 'User ID $targetId',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Decline',
+                        icon: const Icon(Icons.close, color: Colors.red),
+                        onPressed: () => _controller.reviewJoinRequest(
+                          groupId: widget.group.id,
+                          targetUserId: targetId,
+                          decision: 'reject',
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Approve',
+                        icon: const Icon(Icons.check, color: Colors.green),
+                        onPressed: () => _controller.reviewJoinRequest(
+                          groupId: widget.group.id,
+                          targetUserId: targetId,
+                          decision: 'approve',
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+        actions: [
+          TextButton(onPressed: Get.back, child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   Future<void> _showInviteLink() async {
@@ -1001,28 +1108,126 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _addMemberDialog() async {
-    final textController = TextEditingController();
-    final confirmed = await Get.defaultDialog<bool>(
-      title: 'Add member',
-      content: TextField(
-        controller: textController,
-        keyboardType: TextInputType.number,
-        decoration: const InputDecoration(labelText: 'User ID'),
-      ),
-      confirm: ElevatedButton(
-        onPressed: () => Get.back(result: true),
-        child: const Text('Add'),
-      ),
-      cancel: TextButton(
-        onPressed: () => Get.back(result: false),
-        child: const Text('Cancel'),
+    final searchController = TextEditingController();
+    var searching = false;
+    var results = <Map<String, dynamic>>[];
+    await Get.dialog<void>(
+      StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> search() async {
+            final query = searchController.text.trim();
+            if (query.isEmpty) return;
+            setDialogState(() => searching = true);
+            try {
+              final response = await _authController.apiService.get(
+                ApiConstants.searchGlobal,
+                params: {
+                  'q': query,
+                  'type': 'users',
+                  'user_id': _controller.currentUserId,
+                },
+              );
+              final data = response.data['data'];
+              final users = data is Map
+                  ? (data['users'] as List? ?? const [])
+                  : const [];
+              setDialogState(() {
+                results = users
+                    .whereType<Map>()
+                    .map((item) => Map<String, dynamic>.from(item))
+                    .toList();
+              });
+            } catch (error) {
+              Get.snackbar(
+                'Search failed',
+                error.toString(),
+                snackPosition: SnackPosition.BOTTOM,
+              );
+            } finally {
+              setDialogState(() => searching = false);
+            }
+          }
+
+          return AlertDialog(
+            title: const Text('Add member'),
+            content: SizedBox(
+              width: 360,
+              height: 360,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: searchController,
+                    decoration: InputDecoration(
+                      labelText: 'Name or 7-digit ID',
+                      suffixIcon: IconButton(
+                        tooltip: 'Search',
+                        onPressed: search,
+                        icon: const Icon(Icons.search),
+                      ),
+                    ),
+                    onSubmitted: (_) => search(),
+                  ),
+                  const SizedBox(height: 8),
+                  if (searching)
+                    const Expanded(
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (results.isEmpty)
+                    const Expanded(
+                      child: Center(child: Text('Search for a user')),
+                    )
+                  else
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: results.length,
+                        itemBuilder: (_, index) {
+                          final user = results[index];
+                          final name =
+                              user['full_name']?.toString() ?? 'User';
+                          final publicId =
+                              user['public_user_id']?.toString();
+                          return ListTile(
+                            title: Text(name),
+                            subtitle: Text(publicId == null
+                                ? 'ID ${user['id']}'
+                                : 'ID $publicId'),
+                            trailing: const Icon(Icons.person_add_alt_1),
+                            onTap: () async {
+                              final targetId =
+                                  int.tryParse(user['id']?.toString() ?? '');
+                              if (targetId == null) return;
+                              final added = await _controller.addMember(
+                                widget.group.id,
+                                targetId,
+                              );
+                              if (added) {
+                                Get.back();
+                                await _controller.fetchGroups();
+                                Get.snackbar(
+                                  'Member added',
+                                  name,
+                                  snackPosition: SnackPosition.BOTTOM,
+                                );
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: Get.back,
+                child: const Text('Cancel'),
+              ),
+            ],
+          );
+        },
       ),
     );
-    final userId = int.tryParse(textController.text.trim());
-    textController.dispose();
-    if (confirmed == true && userId != null) {
-      await _controller.addMember(widget.group.id, userId);
-    }
+    searchController.dispose();
   }
 
   @override

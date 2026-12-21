@@ -95,6 +95,7 @@ function ensureGroupChatSchema(PDO $db): void
         can_send_polls TINYINT(1) NOT NULL DEFAULT 1,
         is_anonymous TINYINT(1) NOT NULL DEFAULT 0,
         muted_until DATETIME NULL,
+        prevent_reinvite TINYINT(1) NOT NULL DEFAULT 0,
         joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         left_at DATETIME NULL,
         invited_by INT NULL,
@@ -106,6 +107,21 @@ function ensureGroupChatSchema(PDO $db): void
         KEY idx_group_members_user (user_id, status),
         KEY idx_group_members_role (group_id, role, status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $preventReinviteColumn = $db->query("SHOW COLUMNS FROM chat_group_members LIKE 'prevent_reinvite'");
+    if (!$preventReinviteColumn->fetch(PDO::FETCH_ASSOC)) {
+        try {
+            $db->exec(
+                "ALTER TABLE chat_group_members
+                 ADD COLUMN prevent_reinvite TINYINT(1) NOT NULL DEFAULT 0 AFTER muted_until"
+            );
+        } catch (PDOException $error) {
+            $preventReinviteColumn = $db->query("SHOW COLUMNS FROM chat_group_members LIKE 'prevent_reinvite'");
+            if (!$preventReinviteColumn->fetch(PDO::FETCH_ASSOC)) {
+                throw $error;
+            }
+        }
+    }
 
     $db->exec("CREATE TABLE IF NOT EXISTS chat_group_messages (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -505,7 +521,49 @@ try {
             $existingStatus = $memberCheck->fetchColumn();
             if ($existingStatus === 'active') groupRespond(200, ['success' => true, 'group_id' => $joinGroupId]);
             if ($existingStatus === 'banned') groupRespond(403, ['success' => false, 'message' => 'You are banned from this group.']);
-            if ((int)$joinGroup['join_approval_required'] === 1) {
+            $preventReinviteQuery = $db->prepare(
+                'SELECT prevent_reinvite FROM chat_group_members
+                 WHERE group_id = :group_id AND user_id = :user_id LIMIT 1'
+            );
+            $preventReinviteQuery->execute([
+                ':group_id' => $joinGroupId,
+                ':user_id' => $userId,
+            ]);
+            if ((int)$preventReinviteQuery->fetchColumn() === 1) {
+                groupRespond(403, ['success' => false, 'message' => 'This account cannot rejoin or be invited back to this group.']);
+            }
+            // Invite-code joins require admin review by default. Direct
+            // join-request approval remains centralized in this case.
+            if ($token !== '') {
+                $requestQuery = $db->prepare(
+                    'SELECT status FROM chat_group_join_requests
+                     WHERE group_id = :group_id AND user_id = :user_id LIMIT 1'
+                );
+                $requestQuery->execute([':group_id' => $joinGroupId, ':user_id' => $userId]);
+                $requestStatus = $requestQuery->fetchColumn();
+                if ($requestStatus === 'rejected') {
+                    groupRespond(403, [
+                        'success' => false,
+                        'status' => 'rejected',
+                        'message' => 'Your request to join this group was declined.',
+                    ]);
+                }
+                if ($requestStatus === 'approved') {
+                    $db->prepare(
+                        'INSERT INTO chat_group_members (group_id, user_id, role, status)
+                         VALUES (:group_id, :user_id, "member", "active")
+                         ON DUPLICATE KEY UPDATE status = "active", left_at = NULL, joined_at = UTC_TIMESTAMP()'
+                    )->execute([':group_id' => $joinGroupId, ':user_id' => $userId]);
+                    groupRespond(200, ['success' => true, 'group_id' => $joinGroupId, 'status' => 'approved']);
+                }
+                if ($requestStatus === 'pending') {
+                    groupRespond(200, [
+                        'success' => true,
+                        'pending' => true,
+                        'status' => 'pending',
+                        'message' => 'Your request is pending approval.',
+                    ]);
+                }
                 $stmt = $db->prepare(
                     'INSERT INTO chat_group_join_requests (group_id, user_id, invite_code)
                      VALUES (:group_id, :user_id, :invite_code)
@@ -522,17 +580,102 @@ try {
             $stmt->execute([':group_id' => $joinGroupId, ':user_id' => $userId]);
             groupRespond(200, ['success' => true, 'group_id' => $joinGroupId]);
 
+        case 'join_requests':
+            if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
+            if (!$isOwner && !$isAdmin && !(int)$membership['can_manage_members']) {
+                groupRespond(403, ['success' => false, 'message' => 'You cannot review join requests.']);
+            }
+            $stmt = $db->prepare(
+                'SELECT jr.*, u.full_name, u.profile_photo, u.public_user_id
+                 FROM chat_group_join_requests jr
+                 LEFT JOIN users u ON u.id = jr.user_id
+                 WHERE jr.group_id = :group_id AND jr.status = "pending"
+                 ORDER BY jr.requested_at ASC'
+            );
+            $stmt->execute([':group_id' => $groupId]);
+            groupRespond(200, ['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+
+        case 'review_join_request':
+            if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
+            if (!$isOwner && !$isAdmin && !(int)$membership['can_manage_members']) {
+                groupRespond(403, ['success' => false, 'message' => 'You cannot review join requests.']);
+            }
+            $targetId = filter_var($data['target_user_id'] ?? null, FILTER_VALIDATE_INT);
+            $decision = $data['decision'] ?? '';
+            if (!$targetId || !in_array($decision, ['approve', 'reject'], true)) {
+                groupRespond(400, ['success' => false, 'message' => 'Choose a valid request and decision.']);
+            }
+            $requestStmt = $db->prepare(
+                'SELECT status FROM chat_group_join_requests
+                 WHERE group_id = :group_id AND user_id = :user_id LIMIT 1'
+            );
+            $requestStmt->execute([':group_id' => $groupId, ':user_id' => $targetId]);
+            if ($requestStmt->fetchColumn() !== 'pending') {
+                groupRespond(404, ['success' => false, 'message' => 'Pending join request not found.']);
+            }
+            if ($decision === 'approve') {
+                $db->prepare(
+                    'INSERT INTO chat_group_members (group_id, user_id, role, status)
+                     VALUES (:group_id, :user_id, "member", "active")
+                     ON DUPLICATE KEY UPDATE status = "active", left_at = NULL, joined_at = UTC_TIMESTAMP()'
+                )->execute([':group_id' => $groupId, ':user_id' => $targetId]);
+                $db->prepare(
+                    'UPDATE chat_group_join_requests
+                     SET status = "approved", reviewed_by = :reviewer, reviewed_at = UTC_TIMESTAMP()
+                     WHERE group_id = :group_id AND user_id = :user_id'
+                )->execute([
+                    ':reviewer' => $userId,
+                    ':group_id' => $groupId,
+                    ':user_id' => $targetId,
+                ]);
+            } else {
+                $db->prepare(
+                    'UPDATE chat_group_join_requests
+                     SET status = "rejected", reviewed_by = :reviewer, reviewed_at = UTC_TIMESTAMP()
+                     WHERE group_id = :group_id AND user_id = :user_id'
+                )->execute([
+                    ':reviewer' => $userId,
+                    ':group_id' => $groupId,
+                    ':user_id' => $targetId,
+                ]);
+            }
+            groupRespond(200, ['success' => true, 'decision' => $decision]);
+
         case 'add_member':
             if (!$membership) groupRespond(403, ['success' => false, 'message' => 'You are not a member of this group.']);
             if (!$isOwner && !(int)$membership['can_add_members']) {
                 groupRespond(403, ['success' => false, 'message' => 'You cannot add members.']);
             }
-            $targetId = filter_var($data['target_user_id'] ?? null, FILTER_VALIDATE_INT);
-            if (!$targetId) groupRespond(400, ['success' => false, 'message' => 'A valid target user is required.']);
-            $userCheck = $db->prepare('SELECT id FROM users WHERE id = :id LIMIT 1');
-            $userCheck->execute([':id' => $targetId]);
-            if (!$userCheck->fetchColumn()) {
+            $targetInput = trim((string)($data['target_user_id'] ?? $data['target_public_user_id'] ?? ''));
+            if ($targetInput === '') groupRespond(400, ['success' => false, 'message' => 'A valid target user is required.']);
+            if (preg_match('/^\d{7}$/', $targetInput)) {
+                $ensureIdentity = $db->query("SHOW COLUMNS FROM users LIKE 'public_user_id'");
+                if (!$ensureIdentity->fetch(PDO::FETCH_ASSOC)) {
+                    groupRespond(404, ['success' => false, 'message' => 'Public user IDs are unavailable on this server.']);
+                }
+                $userCheck = $db->prepare('SELECT id FROM users WHERE public_user_id = :public_id LIMIT 1');
+                $userCheck->execute([':public_id' => $targetInput]);
+            } else {
+                $internalId = filter_var($targetInput, FILTER_VALIDATE_INT);
+                if (!$internalId) groupRespond(400, ['success' => false, 'message' => 'A valid target user is required.']);
+                $userCheck = $db->prepare('SELECT id FROM users WHERE id = :id LIMIT 1');
+                $userCheck->execute([':id' => $internalId]);
+            }
+            $targetId = (int)$userCheck->fetchColumn();
+            if ($targetId <= 0) {
                 groupRespond(404, ['success' => false, 'message' => 'Target user not found.']);
+            }
+            $existingMember = $db->prepare(
+                'SELECT status, prevent_reinvite FROM chat_group_members
+                 WHERE group_id = :group_id AND user_id = :target_id LIMIT 1'
+            );
+            $existingMember->execute([':group_id' => $groupId, ':target_id' => $targetId]);
+            $existingMemberData = $existingMember->fetch(PDO::FETCH_ASSOC);
+            if ($existingMemberData && (int)$existingMemberData['prevent_reinvite'] === 1) {
+                groupRespond(403, ['success' => false, 'message' => 'This member chose not to be invited back.']);
+            }
+            if ($existingMemberData && $existingMemberData['status'] === 'active') {
+                groupRespond(409, ['success' => false, 'message' => 'This user is already a member.']);
             }
             $stmt = $db->prepare(
                 'INSERT INTO chat_group_members (group_id, user_id, role, status, invited_by)
@@ -540,6 +683,33 @@ try {
                  ON DUPLICATE KEY UPDATE status = "active", left_at = NULL, joined_at = UTC_TIMESTAMP(), invited_by = :inviter'
             );
             $stmt->execute([':group_id' => $groupId, ':target_id' => $targetId, ':inviter' => $userId]);
+            $targetNameQuery = $db->prepare('SELECT full_name FROM users WHERE id = :id LIMIT 1');
+            $targetNameQuery->execute([':id' => $targetId]);
+            $targetName = trim((string)$targetNameQuery->fetchColumn()) ?: 'A member';
+            $inviterNameQuery = $db->prepare('SELECT full_name FROM users WHERE id = :id LIMIT 1');
+            $inviterNameQuery->execute([':id' => $userId]);
+            $inviterName = trim((string)$inviterNameQuery->fetchColumn()) ?: 'An admin';
+            $systemMessageStmt = $db->prepare(
+                'INSERT INTO chat_group_messages (group_id, sender_id, message_type, content)
+                 VALUES (:group_id, NULL, "system", :content)'
+            );
+            $systemMessageStmt->execute([
+                ':group_id' => $groupId,
+                ':content' => $targetName . ' was added by ' . $inviterName,
+            ]);
+            $systemMessageId = (int)$db->lastInsertId();
+            $db->prepare(
+                'UPDATE chat_groups
+                 SET last_message_id = :message_id,
+                     last_message_preview = :preview,
+                     last_message_at = UTC_TIMESTAMP(),
+                     updated_at = UTC_TIMESTAMP()
+                 WHERE id = :group_id'
+            )->execute([
+                ':message_id' => $systemMessageId,
+                ':preview' => mb_substr($targetName . ' was added by ' . $inviterName, 0, 255),
+                ':group_id' => $groupId,
+            ]);
             groupRespond(200, ['success' => true, 'message' => 'Member added.']);
 
         case 'remove_member':
@@ -571,11 +741,19 @@ try {
             if ($targetId === (int)$group['owner_id'] && $targetId !== $userId) {
                 groupRespond(403, ['success' => false, 'message' => 'The owner cannot be removed.']);
             }
+            $preventReinvite = $action === 'leave'
+                && filter_var($data['prevent_reinvite'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $stmt = $db->prepare(
-                'UPDATE chat_group_members SET status = "left", left_at = UTC_TIMESTAMP()
+                'UPDATE chat_group_members
+                 SET status = "left", left_at = UTC_TIMESTAMP(),
+                     prevent_reinvite = CASE WHEN :prevent_reinvite = 1 THEN 1 ELSE prevent_reinvite END
                  WHERE group_id = :group_id AND user_id = :target_id'
             );
-            $stmt->execute([':group_id' => $groupId, ':target_id' => $targetId]);
+            $stmt->execute([
+                ':prevent_reinvite' => $preventReinvite ? 1 : 0,
+                ':group_id' => $groupId,
+                ':target_id' => $targetId,
+            ]);
             if ($targetId === $userId && $isOwner) {
                 $stmt = $db->prepare(
                     'SELECT user_id FROM chat_group_members

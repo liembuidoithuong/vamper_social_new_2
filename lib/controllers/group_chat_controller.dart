@@ -400,6 +400,36 @@ class GroupChatController extends GetxController {
     }
   }
 
+  Future<bool> sendStickerImageMessage({
+    required int groupId,
+    required XFile stickerFile,
+  }) async {
+    try {
+      final bytes = await stickerFile.readAsBytes();
+      if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+        throw StateError('Sticker images must be 5 MB or smaller.');
+      }
+      final formData = dio.FormData.fromMap({
+        'action': 'send_message',
+        'group_id': groupId,
+        'message_type': 'sticker',
+        'content': '',
+        'sticker': dio.MultipartFile.fromBytes(
+          bytes,
+          filename: stickerFile.name,
+        ),
+      });
+      return _sendMessagePayload(groupId, formData);
+    } catch (error) {
+      Get.snackbar(
+        'Unable to send sticker',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return false;
+    }
+  }
+
   Future<bool> _sendMessagePayload(int groupId, dynamic payload) async {
     isSending.value = true;
     try {

@@ -329,10 +329,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             groupId: widget.group.id,
             gifFile: file,
           )
-        : await _controller.sendMediaMessage(
+        : await _controller.sendStickerImageMessage(
             groupId: widget.group.id,
-            mediaFile: file,
-            messageType: 'image',
+            stickerFile: file,
           );
     if (mounted && sent) _scrollToBottom();
   }
@@ -1348,6 +1347,21 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                   style: TextStyle(
                     color: recalledTextColor,
                     fontStyle: FontStyle.italic,
+                  ),
+                )
+              else if (sticker && mediaUrl != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.network(
+                    mediaUrl,
+                    width: 190,
+                    height: 190,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox(
+                      width: 150,
+                      height: 100,
+                      child: Center(child: Icon(Icons.broken_image_outlined)),
+                    ),
                   ),
                 )
               else if (sticker)

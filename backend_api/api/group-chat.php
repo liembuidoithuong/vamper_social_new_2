@@ -714,11 +714,15 @@ try {
                 ? $requestedMessageType : 'text';
             $gifUpload = $_FILES['gif'] ?? null;
             $mediaUpload = $_FILES['media'] ?? null;
+            $stickerUpload = $_FILES['sticker'] ?? null;
             // Accept GIFs from both the legacy `gif` field and the common
             // group attachment field used by current Flutter clients.
             if ($gifUpload === null && $messageType === 'gif' && $mediaUpload !== null) {
                 $gifUpload = $mediaUpload;
                 $mediaUpload = null;
+            }
+            if ($messageType === 'sticker' && $stickerUpload !== null) {
+                $mediaUpload = $stickerUpload;
             }
             if ($gifUpload !== null && $mediaUpload !== null) {
                 groupRespond(400, ['success' => false, 'message' => 'Send one attachment at a time.']);
@@ -794,7 +798,7 @@ try {
                 $mediaMimeType = 'image/gif';
                 $mediaSize = (int)$gifUpload['size'];
             } elseif ($mediaUpload !== null || in_array($messageType, ['image', 'video', 'file'], true)) {
-                if (!in_array($messageType, ['image', 'video', 'file'], true) || !is_array($mediaUpload)) {
+                if (!in_array($messageType, ['image', 'video', 'file', 'sticker'], true) || !is_array($mediaUpload)) {
                     groupRespond(400, ['success' => false, 'message' => 'Select an image, video or supported document to send.']);
                 }
                 if (($mediaUpload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -807,8 +811,9 @@ try {
                     };
                     groupRespond(400, ['success' => false, 'message' => $message]);
                 }
-                if ((int)$mediaUpload['size'] > 10 * 1024 * 1024) {
-                    groupRespond(413, ['success' => false, 'message' => 'Attachments must be 10 MB or smaller.']);
+                $attachmentMaxSize = $messageType === 'sticker' ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
+                if ((int)$mediaUpload['size'] > $attachmentMaxSize) {
+                    groupRespond(413, ['success' => false, 'message' => $messageType === 'sticker' ? 'Sticker images must be 5 MB or smaller.' : 'Attachments must be 10 MB or smaller.']);
                 }
 
                 $extension = strtolower(pathinfo((string)$mediaUpload['name'], PATHINFO_EXTENSION));
@@ -816,6 +821,7 @@ try {
                 $detectedMime = $finfo->file((string)$mediaUpload['tmp_name']);
                 $allowedExtensions = [
                     'image' => ['jpg', 'jpeg', 'png', 'webp'],
+                    'sticker' => ['jpg', 'jpeg', 'png', 'webp'],
                     'video' => ['mp4', 'mov', 'webm'],
                     'file' => ['pdf', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'],
                 ];
@@ -823,7 +829,7 @@ try {
                     groupRespond(400, ['success' => false, 'message' => 'This attachment type is not supported.']);
                 }
 
-                if ($messageType === 'image') {
+                if ($messageType === 'image' || $messageType === 'sticker') {
                     $imageInfo = @getimagesize((string)$mediaUpload['tmp_name']);
                     $expectedMime = match ($extension) {
                         'jpg', 'jpeg' => 'image/jpeg',
@@ -884,7 +890,7 @@ try {
                 $mediaName = mb_substr(basename((string)$mediaUpload['name']), 0, 255);
                 $mediaMimeType = $detectedMime;
                 $mediaSize = (int)$mediaUpload['size'];
-                if ($text === '') {
+                if ($text === '' && $messageType !== 'sticker') {
                     $text = match ($messageType) {
                         'image' => '📷 [Photo]',
                         'video' => '🎬 [Video]',
@@ -893,7 +899,7 @@ try {
                 }
             }
 
-            if ($messageType === 'sticker' && !in_array($text, [
+            if ($messageType === 'sticker' && $mediaUrl === null && !in_array($text, [
                 'love_heart', 'heart_eyes', 'hug', 'kiss', 'rose', 'celebration',
                 'sparkle', 'unicorn', 'crown', 'fire', 'teddy_bear', 'laugh',
                 'wow', 'thumbs_up', 'please', 'cool', 'sleepy', 'cat_love',

@@ -122,34 +122,16 @@ class GroupChatController extends GetxController {
     required int groupId,
     required String title,
     required String description,
-    XFile? photo,
   }) async {
     try {
-      Map<String, dynamic> payload = {
-        'action': 'update',
-        'group_id': groupId,
-        'title': title.trim(),
-        'description': description.trim(),
-      };
-      dynamic requestPayload = payload;
-      if (photo != null) {
-        final bytes = await photo.readAsBytes();
-        if (bytes.isEmpty) {
-          throw StateError('The selected group photo could not be read.');
-        }
-        requestPayload = dio.FormData.fromMap({
-          ...payload,
-          'photo': dio.MultipartFile.fromBytes(
-            bytes,
-            filename: photo.name.trim().isNotEmpty
-                ? photo.name
-                : 'group_${groupId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
-          ),
-        });
-      }
       final response = await _apiService.post(
         ApiConstants.groupChat,
-        data: requestPayload,
+        data: {
+          'action': 'update',
+          'group_id': groupId,
+          'title': title.trim(),
+          'description': description.trim(),
+        },
       );
       if (response.data['success'] != true) {
         throw StateError(
@@ -167,6 +149,41 @@ class GroupChatController extends GetxController {
         duration: const Duration(seconds: 8),
       );
       return false;
+    }
+  }
+
+  Future<String?> updateGroupPhoto({
+    required int groupId,
+    required XFile imageFile,
+  }) async {
+    try {
+      final bytes = await imageFile.readAsBytes();
+      if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+        throw StateError('Choose an image smaller than 5 MB.');
+      }
+      final response = await _apiService.post(
+        ApiConstants.groupChat,
+        data: dio.FormData.fromMap({
+          'action': 'update_photo',
+          'group_id': groupId,
+          'photo': dio.MultipartFile.fromBytes(bytes, filename: imageFile.name),
+        }),
+      );
+      if (response.data['success'] != true) {
+        throw StateError(
+          response.data['message']?.toString() ??
+              'Could not update group photo.',
+        );
+      }
+      await fetchGroups();
+      return response.data['photo_url']?.toString();
+    } catch (error) {
+      Get.snackbar(
+        'Unable to update group photo',
+        error.toString().replaceFirst('Bad state: ', ''),
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return null;
     }
   }
 
